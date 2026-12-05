@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import supabase from '../config/supabase.js'
 import { AuthAppError, mapAuthError, mapConfigError } from '../utils/authErrors.js'
 import bcrypt from 'bcrypt'
-import nodemailer from 'nodemailer'
+import { sendEmail } from './emailService.js'
 
 function getServiceRoleClient() {
   const url = process.env.SUPABASE_URL
@@ -178,21 +178,17 @@ export async function requestPasswordReset(email) {
 
     if (otpErr) throw mapAuthError(otpErr)
 
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-    })
-
-    await transporter.sendMail({
-      from: `"GeoLoop Support" <${process.env.EMAIL_USER}>`,
-      to: email,
-      subject: 'GeoLoop - Password Reset Verification Code',
-      text: `Your password reset verification code is: ${otpCode}. It expires in 15 minutes.`,
-      html: `<p>Your password reset verification code is: <strong>${otpCode}</strong>.</p><p>It expires in 15 minutes.</p>`,
-    })
+    try {
+      await sendEmail({
+        fromName: 'GeoLoop Support',
+        to: email,
+        subject: 'GeoLoop - Password Reset Verification Code',
+        text: `Your password reset verification code is: ${otpCode}. It expires in 15 minutes.`,
+        html: `<p>Your password reset verification code is: <strong>${otpCode}</strong>.</p><p>It expires in 15 minutes.</p>`,
+      })
+    } catch (emailError) {
+      throw new AuthAppError(emailError.message, emailError.statusCode, emailError.code)
+    }
 
     return true
   } catch (error) {
