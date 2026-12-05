@@ -1,18 +1,22 @@
+import dns from 'dns'
 import nodemailer from 'nodemailer'
+
+// Render can't route IPv6 to Gmail SMTP — force IPv4
+dns.setDefaultResultOrder('ipv4first')
 
 const transporter =
   nodemailer.createTransport({
 
-    service: 'gmail',
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
 
     auth: {
       user: process.env.EMAIL_USER,
       pass: process.env.EMAIL_PASS
     },
 
-    tls: {
-      rejectUnauthorized: false
-    }
+    connectionTimeout: 15000,
 })
 
 export const sendOtpEmail =
@@ -20,8 +24,7 @@ export const sendOtpEmail =
 
     try {
 
-      const info =
-        await transporter.sendMail({
+      await transporter.sendMail({
 
           from:
             `"GeoLoop" <${process.env.EMAIL_USER}>`,
@@ -45,16 +48,12 @@ export const sendOtpEmail =
           `
         })
 
-      console.log(
-        'EMAIL SENT:',
-        info.response
-      )
 
     } catch (error) {
 
       console.error(
         'EMAIL ERROR:',
-        error
+        error.message
       )
 
       throw error
