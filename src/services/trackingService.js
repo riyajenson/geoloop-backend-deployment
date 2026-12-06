@@ -70,14 +70,24 @@ export async function getRouteWithPoints(routeId, userId) {
 //Processes polygon coordinates for closed-loop territory evaluation via PostGIS
 
 export async function processTerritory(routeId, userId) {
-    const { data, error } = await supabaseServiceRole.rpc('process_route_territory', {
-        target_session_id: routeId
-    })
+    // TODO: territory processing is not wired up on this branch. The live DB has
+    // girinath/feature's schema (process_route_territory(p_session_id, p_user_id),
+    // territories.owner_id), which doesn't match this call or sql/process_route_territory.sql.
+    // Port girinath's tracking/territory code in a follow-up PR. Until then this
+    // must never fail the request: saving the run is what matters to the app.
+    try {
+        const { data, error } = await supabaseServiceRole.rpc('process_route_territory', {
+            target_session_id: routeId
+        })
 
-    if (error) {
-        console.error('PostGIS Territory Processing Error:', error)
+        if (error) {
+            console.error('PostGIS Territory Processing Error:', error.message)
+            return { success: false, area_sqm: 0, xp_earned: 0 }
+        }
+
+        return data || { success: true }
+    } catch (error) {
+        console.error('PostGIS Territory Processing Error:', error.message)
         return { success: false, area_sqm: 0, xp_earned: 0 }
     }
-
-    return data || { success: true }
 }
