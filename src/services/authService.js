@@ -274,7 +274,7 @@ export async function refreshSession(refreshToken) {
     const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken })
 
     if (error) {
-      throw mapAuthError(error)
+      throw new AuthAppError('Invalid or expired refresh token', 401, 'INVALID_REFRESH_TOKEN')
     }
 
     if (!data.session) {
