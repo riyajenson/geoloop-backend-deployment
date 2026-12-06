@@ -262,3 +262,31 @@ export async function completePasswordReset(email, otpCode, newPassword) {
     throw mapAuthError(error)
   }
 }
+
+export async function refreshSession(refreshToken) {
+  try {
+    // Per-request client so one user's refreshed session never lands on the
+    // shared module-level client
+    const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+
+    const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken })
+
+    if (error) {
+      throw mapAuthError(error)
+    }
+
+    if (!data.session) {
+      throw new AuthAppError('Session refresh returned no session', 401, 'REFRESH_FAILED')
+    }
+
+    return {
+      user: sanitizeUser(data.user),
+      session: data.session,
+    }
+  } catch (error) {
+    if (error instanceof AuthAppError) throw error
+    throw mapAuthError(error)
+  }
+}
