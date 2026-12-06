@@ -29,7 +29,7 @@ app.get('/', (req, res) => {
 })
 
 
-app.use('/api/auth', authRoutes);
+app.use('/auth', authRoutes)
 app.use('/auth', signupRoutes)
 app.use('/profile', profileRoutes)
 app.use('/stats', statsRoutes)
