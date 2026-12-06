@@ -30,7 +30,7 @@ export class OtpError extends Error {
   }
 }
 
-const generateOtp = () => {
+export const generateOtp = () => {
   const max = 10 ** OTP_LENGTH
   return crypto
     .randomInt(0, max)
@@ -86,7 +86,7 @@ const recordOtpRequest = (email, otpType) => {
   })
 }
 
-const assertOtpRequestAllowed = (email, otpType) => {
+export const assertOtpRequestAllowed = (email, otpType) => {
   checkOtpRequestAllowed(email, otpType)
   recordOtpRequest(email, otpType)
 }
