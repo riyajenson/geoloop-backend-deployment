@@ -181,13 +181,21 @@ export async function requestPasswordReset(email) {
     const hashedOtp = await bcrypt.hash(otpCode, 10)
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
 
+    // Only the newest reset code is valid
+    await adminClient
+      .from('otp_codes')
+      .delete()
+      .eq('email', email)
+      .eq('otp_type', 'password_reset')
+
     const { error: otpErr } = await adminClient
       .from('otp_codes')
       .insert({
-        user_id: profile.id,
         email,
-        code_hash: hashedOtp,
-        type: 'password_reset',
+        otp_code: hashedOtp,
+        otp_type: 'password_reset',
+        verified: false,
+        attempts: 0,
         expires_at: expiresAt
       })
 
@@ -212,6 +220,8 @@ export async function requestPasswordReset(email) {
   }
 }
 
+const MAX_RESET_ATTEMPTS = 5
+
 export async function completePasswordReset(email, otpCode, newPassword) {
   try {
     email = email.toLowerCase().trim()
@@ -221,7 +231,7 @@ export async function completePasswordReset(email, otpCode, newPassword) {
       .from('otp_codes')
       .select('*')
       .eq('email', email)
-      .eq('type', 'password_reset')
+      .eq('otp_type', 'password_reset')
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false })
 
@@ -235,8 +245,21 @@ export async function completePasswordReset(email, otpCode, newPassword) {
 
     const latestRecord = otpRecords[0]
 
-    const isValid = await bcrypt.compare(otpCode, latestRecord.code_hash)
+    if (latestRecord.attempts >= MAX_RESET_ATTEMPTS) {
+      throw new AuthAppError(
+        'Too many incorrect attempts. Request a new code.',
+        429,
+        'OTP_ATTEMPTS_EXCEEDED'
+      )
+    }
+
+    const isValid = await bcrypt.compare(String(otpCode), latestRecord.otp_code)
     if (!isValid) {
+      await adminClient
+        .from('otp_codes')
+        .update({ attempts: latestRecord.attempts + 1 })
+        .eq('id', latestRecord.id)
+
       throw new AuthAppError(
         'Incorrect verification code',
         400,
@@ -244,8 +267,18 @@ export async function completePasswordReset(email, otpCode, newPassword) {
       )
     }
 
+    const { data: profile, error: profileErr } = await adminClient
+      .from('profiles')
+      .select('id')
+      .eq('email', email)
+      .single()
+
+    if (profileErr || !profile) {
+      throw new AuthAppError('Invalid or expired reset code', 400, 'INVALID_OTP')
+    }
+
     const { error: authErr } = await adminClient.auth.admin.updateUserById(
-      latestRecord.user_id,
+      profile.id,
       { password: newPassword }
     )
 
