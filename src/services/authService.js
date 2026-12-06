@@ -3,6 +3,7 @@ import supabase from '../config/supabase.js'
 import { AuthAppError, mapAuthError, mapConfigError } from '../utils/authErrors.js'
 import bcrypt from 'bcrypt'
 import { sendEmail } from './emailService.js'
+import { assertOtpRequestAllowed, generateOtp, OtpError } from './otpService.js'
 
 function getServiceRoleClient() {
   const url = process.env.SUPABASE_URL
@@ -145,7 +146,22 @@ export async function logout() {
 
 export async function requestPasswordReset(email) {
   try {
+    email = email.toLowerCase().trim()
+
+    try {
+      assertOtpRequestAllowed(email, 'password_reset')
+    } catch (limitError) {
+      if (limitError instanceof OtpError) {
+        throw new AuthAppError(limitError.message, limitError.statusCode, limitError.code)
+      }
+      throw limitError
+    }
+
     const adminClient = getServiceRoleClient()
+
+    // TODO: the 404 below lets callers discover which emails have accounts
+    // (account enumeration). Kept for now because the app may rely on it;
+    // switch to a uniform 200 response once the client is updated.
 
     const { data: profile, error: profileErr } = await adminClient
       .from('profiles')
@@ -161,8 +177,7 @@ export async function requestPasswordReset(email) {
       )
     }
 
-    // Strict 4-digit code generator logic
-    const otpCode = Math.floor(1000 + Math.random() * 9000).toString()
+    const otpCode = generateOtp()
     const hashedOtp = await bcrypt.hash(otpCode, 10)
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
 
@@ -199,6 +214,7 @@ export async function requestPasswordReset(email) {
 
 export async function completePasswordReset(email, otpCode, newPassword) {
   try {
+    email = email.toLowerCase().trim()
     const adminClient = getServiceRoleClient()
 
     const { data: otpRecords, error: otpErr } = await adminClient
