@@ -39,7 +39,7 @@ export async function login(req, res) {
       const coinReward = await coinService.addCoinsOnLogin(result.user.id)
       result.coinReward = coinReward
     } catch (coinError) {
-      console.error('Failed to award coins on login:', coinError)
+      console.error('Failed to award coins on login:', coinError.message)
     }
 
     return res.status(200).json({
