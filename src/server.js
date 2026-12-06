@@ -22,6 +22,10 @@ const app = express()
 app.use(cors())
 app.use(express.json())
 
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok' })
+})
+
 app.get('/', (req, res) => {
   res.json({
     message: 'GeoLoop backend running',
@@ -43,6 +47,21 @@ app.use('/activity', activityRoutes)
 app.use('/notifications', notificationRoutes)
 app.use('/tracking', trackingRoutes)
 
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: 'Not found', code: 'NOT_FOUND' })
+})
+
+// Global error handler
+app.use((err, req, res, next) => {
+  console.error('[ErrorHandler]', err?.message || err)
+  const statusCode = err.statusCode || err.status || 500
+
+  res.status(statusCode).json({
+    success: false,
+    message: statusCode >= 500 ? 'Internal server error' : err.message,
+    code: err.code || 'INTERNAL_ERROR',
+  })
+})
 
 const PORT = process.env.PORT || 5000
 
