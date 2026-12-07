@@ -53,7 +53,38 @@ Run these in the Supabase SQL editor, in this order:
 
 1. `sql/route_sessions.sql`
 2. `sql/route_points.sql`
-3. `sql/process_route_territory.sql`. This one **fails on databases that already have the territory schema from `girinath/feature`** (`42703 column "user_id" does not exist`). See Known TODOs.
+3. The room-territory schema from `girinath/feature` (`territories`, `tracking_sessions`, `territory_ownership_log`, `sync_room_member_scores`). It's already applied on the live project.
+4. `sql/migration_reloop_v1.sql`: re-loops and own-territory merging (`record_room_loop`). It's additive and runs in one transaction.
+
+`sql/process_route_territory.sql` is obsolete. It conflicts with the room-territory schema, so don't run it.
+
+### Territory rules (`record_room_loop`)
+
+Each run is scored in each room it counts for. If the app sends no `roomId`, `TRACKING_ROOMLESS_MODE=all_rooms` scores it in all of your rooms.
+
+| Case | Result | Room points |
+|---|---|---|
+| First loop | New territory | Its area (m²) |
+| Re-loop: a closed loop at least `RELOOP_OVERLAP_RATIO` (90%) inside one of your territories | That territory's `capture_count` goes up by 1 | The walked loop's area, for up to `RELOOP_DAILY_CAP` (3) per territory per user per UTC day. After that, 0 points (the count still goes up). |
+| Partial overlap with your own territories | Merged into one territory (union) | Newly covered area only |
+| Overlap with someone else's territory | Their territory shrinks, splits or is deleted (overlap ≥ `CAPTURE_MIN_OVERLAP_SQM`) | Through your own new area |
+
+Room score = owned area (m²) + re-loop points. Territory errors never fail `/tracking/complete`.
+
+Tests run against a throwaway local PostGIS, never Supabase:
+
+```sh
+docker run -d --name geoloop-pg -e POSTGRES_PASSWORD=localtest -p 127.0.0.1:55432:5432 postgis/postgis:15-3.4
+TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:55432/postgres npm run test:territory
+```
+
+## Backend tunables
+
+All optional. The defaults live in `src/config/settings.js` and are listed in `.env.example`, and invalid values stop the server at startup. They cover OTP length/expiry/attempts/rate limits, signup and password-reset expiry, the email timeout, the login coin bonus, room limits and code length, territory buffer and loop detection, capture thresholds, re-loop ratio and daily cap, profile loop points, and `TRACKING_ROOMLESS_MODE`. Keep `OTP_LENGTH=4`, because the app's OTP screens expect 4 digits.
+
+## App tunables
+
+`mobile/config/appConfig.js` holds the tracking thresholds (start/strict GPS accuracy gate, speed and distance filters, auto-pause), the request timeout and the result-screen points rate. The app has no default backend URL: prebuild and startup fail if `EXPO_PUBLIC_API_BASE_URL` is unset.
 
 ## Render (backend)
 
@@ -139,7 +170,8 @@ Either turn off the antivirus's SSL/TLS scanning while developing, or add exclus
 
 ## Known TODOs
 
-- **Territory processing isn't wired up.** The live database has `girinath/feature`'s schema (`process_route_territory(p_session_id, p_user_id)`, `territories.owner_id`). Runs are saved, territory is skipped, and `/tracking/complete` still returns 201. Follow-up: port girinath's tracking/territory code.
+- **Territory needs `sql/migration_reloop_v1.sql`** on the database. Until it's applied, runs are saved and territory scoring logs an error per room (the request still succeeds).
+- The app's result screen still shows its own distance-based estimate. It doesn't yet show the backend's territory outcome (first / re-loop / capped / expand).
 - **Login coin bonus never applies.** `coinService` selects `user_stats.coins`, which doesn't exist. Login itself is unaffected.
 - **Account enumeration.** `POST /auth/password-reset/request` returns 404 for unknown emails. It's kept because the app may rely on it; there's a TODO in `authService.js`.
 - Room join codes use `Math.random`.
