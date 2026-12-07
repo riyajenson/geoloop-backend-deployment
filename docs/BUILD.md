@@ -65,7 +65,7 @@ Each run is scored in each room it counts for. If the app sends no `roomId`, `TR
 | Case | Result | Room points |
 |---|---|---|
 | First loop | New territory | Its area (m²) |
-| Re-loop: a closed loop at least `RELOOP_OVERLAP_RATIO` (90%) inside one of your territories | That territory's `capture_count` goes up by 1 | The walked loop's area, for up to `RELOOP_DAILY_CAP` (3) per territory per user per UTC day. After that, 0 points (the count still goes up). |
+| Re-loop: a closed loop at least `RELOOP_OVERLAP_RATIO` (90%) inside one of your territories | That territory's `capture_count` goes up by 1 | The walked loop's area, for up to `RELOOP_DAILY_CAP` (3) per territory per user per day (midnight in `RELOOP_CAP_TIMEZONE`, default Asia/Kolkata). After that, 0 points (the count still goes up). |
 | Partial overlap with your own territories | Merged into one territory (union) | Newly covered area only |
 | Overlap with someone else's territory | Their territory shrinks, splits or is deleted (overlap ≥ `CAPTURE_MIN_OVERLAP_SQM`) | Through your own new area |
 

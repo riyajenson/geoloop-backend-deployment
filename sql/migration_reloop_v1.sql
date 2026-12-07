@@ -13,7 +13,8 @@
 --       re-loop          closed loop >= p_reloop_ratio inside one of your
 --                        territories: capture_count + 1, full points
 --                        (= loop area) up to p_reloop_cap per territory per
---                        user per UTC day, then 0 points
+--                        user per day (midnight in p_cap_timezone, default
+--                        Asia/Kolkata), then 0 points
 --       partial overlap  merged into your overlapping territories (union),
 --                        points = newly covered area only
 --       others' ground   existing capture rules (shrink/split/delete theirs)
@@ -134,7 +135,9 @@ CREATE OR REPLACE FUNCTION public.record_room_loop(
   p_reloop_ratio        DOUBLE PRECISION DEFAULT 0.9,
   p_reloop_cap          INTEGER DEFAULT 3,
   p_min_overlap_sqm     DOUBLE PRECISION DEFAULT 50,
-  p_min_territory_sqm   DOUBLE PRECISION DEFAULT 25
+  p_min_territory_sqm   DOUBLE PRECISION DEFAULT 25,
+  p_cap_timezone        TEXT DEFAULT 'Asia/Kolkata',
+  p_now                 TIMESTAMPTZ DEFAULT NULL      -- tests only; NULL = now()
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -165,7 +168,12 @@ DECLARE
   v_captures       JSONB := '[]'::JSONB;
   v_affected       UUID[] := ARRAY[p_user_id];
   v_score          INTEGER;
+  v_now            TIMESTAMPTZ := COALESCE(p_now, NOW());
+  v_day_start      TIMESTAMPTZ;
 BEGIN
+  -- Start of "today" in the cap timezone (raises on an unknown zone name)
+  v_day_start := date_trunc('day', v_now AT TIME ZONE p_cap_timezone) AT TIME ZONE p_cap_timezone;
+
   IF NOT EXISTS (SELECT 1 FROM room_members WHERE room_id = p_room_id AND user_id = p_user_id) THEN
     RAISE EXCEPTION 'NOT_ROOM_MEMBER';
   END IF;
@@ -212,13 +220,13 @@ BEGIN
       SELECT COUNT(*) INTO v_scored_today
       FROM territory_reloops
       WHERE territory_id = v_territory_id AND user_id = p_user_id AND scored
-        AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+        AND created_at >= v_day_start AND created_at <= v_now;
 
       v_scored := v_scored_today < p_reloop_cap;
       v_points := CASE WHEN v_scored THEN ROUND(v_area)::INTEGER ELSE 0 END;
 
-      INSERT INTO territory_reloops (territory_id, user_id, room_id, session_id, overlap_ratio, points, scored)
-      VALUES (v_territory_id, p_user_id, p_room_id, v_session_id, v_ratio, v_points, v_scored);
+      INSERT INTO territory_reloops (territory_id, user_id, room_id, session_id, overlap_ratio, points, scored, created_at)
+      VALUES (v_territory_id, p_user_id, p_room_id, v_session_id, v_ratio, v_points, v_scored, v_now);
 
       v_outcome := CASE WHEN v_scored THEN 'reloop' ELSE 'reloop_capped' END;
       IF v_scored THEN v_scored_today := v_scored_today + 1; END IF;
@@ -321,6 +329,7 @@ BEGIN
     'pointsEarned', v_points,
     'reloopsScoredToday', CASE WHEN v_outcome IN ('reloop', 'reloop_capped') THEN v_scored_today END,
     'reloopDailyCap', p_reloop_cap,
+    'reloopCapTimezone', p_cap_timezone,
     'captures', v_captures,
     'roomScore', COALESCE(v_score, 0)
   );

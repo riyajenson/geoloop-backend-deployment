@@ -131,6 +131,34 @@ const line = [{ lat: ORIGIN.lat + 50 * M_LAT, lng: ORIGIN.lng + 10 * M_LNG }, { 
 const r8 = await run(A, line)
 check('open path inside own territory is not a re-loop', !r8.isLoop && r8.outcome === 'expand', `outcome=${r8.outcome}`)
 
+// 8. The daily cap resets at midnight in the cap timezone.
+// 23:40 IST on 6 Dec and 00:30 IST on 7 Dec are both 6 Dec in UTC.
+async function runAt(user, points, now, tz) {
+  n++
+  return (await one(
+    `SELECT record_room_loop($1,$2,$3,now(),now(),600,$4,$5::jsonb,5,25,100,0.9,3,50,25,$6,$7::timestamptz) AS r`,
+    [user, room, `test-${n}`, 400, JSON.stringify(points), tz, now]
+  )).r
+}
+async function capScenario(user, tz, dx) {
+  await db.query(`INSERT INTO profiles (id, username) VALUES ($1,$2)`, [user, tz])
+  await db.query(`INSERT INTO room_members (room_id, user_id) VALUES ($1,$2)`, [room, user])
+  const loop = square(100, dx, 1000)            // far from everyone else
+  const lateEvening = '2026-12-06T23:40:00+05:30'
+  const afterMidnight = '2026-12-07T00:30:00+05:30'
+  await runAt(user, loop, lateEvening, tz)      // first loop
+  for (let i = 0; i < 3; i++) await runAt(user, loop, lateEvening, tz)  // 3 scored re-loops
+  return runAt(user, loop, afterMidnight, tz)
+}
+const ist = await capScenario('00000000-0000-0000-0000-00000000000c', 'Asia/Kolkata', 0)
+const utc = await capScenario('00000000-0000-0000-0000-00000000000d', 'UTC', 500)
+check('cap resets at midnight Asia/Kolkata: re-loop at 00:30 IST scores again',
+  ist.outcome === 'reloop' && ist.pointsEarned > 0 && ist.reloopsScoredToday === 1,
+  `outcome=${ist.outcome} scoredToday=${ist.reloopsScoredToday}`)
+check('same times with UTC cutoff: still the same day, so capped',
+  utc.outcome === 'reloop_capped' && utc.pointsEarned === 0,
+  `outcome=${utc.outcome}`)
+
 await db.end()
 console.log(failures ? `\n${failures} FAILED` : '\nall passed')
 process.exit(failures ? 1 : 0)
