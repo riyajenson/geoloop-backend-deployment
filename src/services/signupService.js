@@ -2,6 +2,7 @@ import supabase from '../config/supabase.js'
 import { checkOtpRequestAllowed, requestOtp, verifyOtp } from './otpService.js'
 import { signup as authServiceSignup } from './authService.js'
 import { validatePassword, validateSignupInput } from '../utils/validators.js'
+import { settings } from '../config/settings.js'
 
 class SignupError extends Error {
   constructor(message, code, statusCode = 400) {
@@ -12,7 +13,7 @@ class SignupError extends Error {
   }
 }
 
-const SIGNUP_SESSION_EXPIRY_MINUTES = 10
+const SIGNUP_SESSION_EXPIRY_MINUTES = settings.signup.sessionExpiryMinutes
 
 export const signupInit = async (email, password, username) => {
   const validation = validateSignupInput({ email, password, username })

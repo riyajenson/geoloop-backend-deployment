@@ -1,11 +1,15 @@
+import crypto from 'crypto'
 import supabase from '../config/supabase.js'
 import { AuthAppError } from '../utils/authErrors.js'
+import { settings } from '../config/settings.js'
 
-const MAX_ROOMS_PER_USER = 5
-const MAX_ROOM_MEMBERS = 20
+const MAX_ROOMS_PER_USER = settings.rooms.maxRoomsPerUser
+const MAX_ROOM_MEMBERS = settings.rooms.maxMembers
 
 function generateRoomCode() {
-  return Math.floor(100000 + Math.random() * 900000).toString()
+  // Numeric code with no leading zero, from a CSPRNG
+  const len = settings.rooms.codeLength
+  return String(crypto.randomInt(10 ** (len - 1), 10 ** len))
 }
 
 export async function createRoom(userId, roomName) {

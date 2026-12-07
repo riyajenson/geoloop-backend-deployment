@@ -1,5 +1,6 @@
 import dns from 'dns'
 import nodemailer from 'nodemailer'
+import { settings } from '../config/settings.js'
 
 // Render can't route IPv6 to Gmail SMTP — force IPv4
 dns.setDefaultResultOrder('ipv4first')
@@ -18,7 +19,7 @@ function getSmtpTransporter() {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS
       },
-      connectionTimeout: 15000,
+      connectionTimeout: settings.email.timeoutMs,
     })
   }
   return smtpTransporter
@@ -53,7 +54,7 @@ async function sendViaBrevo({ to, subject, html, text, fromName }) {
       htmlContent: html,
       textContent: text,
     }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(settings.email.timeoutMs),
   })
 
   if (!response.ok) {
@@ -93,13 +94,13 @@ export const sendOtpEmail = (email, otp) =>
   sendEmail({
     to: email,
     subject: 'GeoLoop OTP',
-    text: `Your GeoLoop OTP is ${otp}. It expires in 5 minutes.`,
+    text: `Your GeoLoop OTP is ${otp}. It expires in ${settings.otp.expiryMinutes} minutes.`,
     html: `
       <div>
         <h2>GeoLoop Verification</h2>
         <p>Your OTP is:</p>
         <h1>${otp}</h1>
-        <p>OTP expires in 5 minutes</p>
+        <p>OTP expires in ${settings.otp.expiryMinutes} minutes</p>
       </div>
     `,
   })

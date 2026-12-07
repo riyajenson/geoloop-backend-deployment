@@ -4,6 +4,7 @@ import { AuthAppError, mapAuthError, mapConfigError } from '../utils/authErrors.
 import bcrypt from 'bcrypt'
 import { sendEmail } from './emailService.js'
 import { assertOtpRequestAllowed, generateOtp, OtpError } from './otpService.js'
+import { settings } from '../config/settings.js'
 
 function getServiceRoleClient() {
   const url = process.env.SUPABASE_URL
@@ -178,8 +179,8 @@ export async function requestPasswordReset(email) {
     }
 
     const otpCode = generateOtp()
-    const hashedOtp = await bcrypt.hash(otpCode, 10)
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+    const hashedOtp = await bcrypt.hash(otpCode, settings.otp.bcryptRounds)
+    const expiresAt = new Date(Date.now() + settings.passwordReset.expiryMinutes * 60 * 1000).toISOString()
 
     // Only the newest reset code is valid
     await adminClient
@@ -206,8 +207,8 @@ export async function requestPasswordReset(email) {
         fromName: 'GeoLoop Support',
         to: email,
         subject: 'GeoLoop - Password Reset Verification Code',
-        text: `Your password reset verification code is: ${otpCode}. It expires in 15 minutes.`,
-        html: `<p>Your password reset verification code is: <strong>${otpCode}</strong>.</p><p>It expires in 15 minutes.</p>`,
+        text: `Your password reset verification code is: ${otpCode}. It expires in ${settings.passwordReset.expiryMinutes} minutes.`,
+        html: `<p>Your password reset verification code is: <strong>${otpCode}</strong>.</p><p>It expires in ${settings.passwordReset.expiryMinutes} minutes.</p>`,
       })
     } catch (emailError) {
       throw new AuthAppError(emailError.message, emailError.statusCode, emailError.code)
@@ -220,7 +221,7 @@ export async function requestPasswordReset(email) {
   }
 }
 
-const MAX_RESET_ATTEMPTS = 5
+const MAX_RESET_ATTEMPTS = settings.passwordReset.maxAttempts
 
 export async function completePasswordReset(email, otpCode, newPassword) {
   try {
