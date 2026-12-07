@@ -133,6 +133,7 @@ export async function scoreRunInRooms(userId, run) {
                 p_reloop_cap:        t.reloopDailyCap,
                 p_min_overlap_sqm:   t.captureMinOverlapSqm,
                 p_min_territory_sqm: t.minTerritorySqm,
+                p_cap_timezone:      t.reloopCapTimezone,
             })
             if (error) throw error
             results.push({ roomId, ...(typeof data === 'string' ? JSON.parse(data) : data) })

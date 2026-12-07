@@ -20,6 +20,16 @@ function num(name, fallback, { min = -Infinity, max = Infinity, integer = false 
 
 const int = (name, fallback, opts = {}) => num(name, fallback, { ...opts, integer: true })
 
+function timeZone(name, fallback) {
+  const value = process.env[name] || fallback
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+  } catch {
+    throw new Error(`Invalid ${name}=${JSON.stringify(value)}: expected an IANA timezone such as Asia/Kolkata`)
+  }
+  return value
+}
+
 function oneOf(name, fallback, allowed) {
   const raw = process.env[name]
   if (raw === undefined || raw === '') return fallback
@@ -78,6 +88,8 @@ export const settings = Object.freeze({
     // territories counts as walking it again (full points, capped per day)
     reloopOverlapRatio: num('RELOOP_OVERLAP_RATIO', 0.9, { min: 0.5, max: 1 }),
     reloopDailyCap: int('RELOOP_DAILY_CAP', 3, { min: 0 }),
+    // The daily cap resets at midnight in this IANA timezone
+    reloopCapTimezone: timeZone('RELOOP_CAP_TIMEZONE', 'Asia/Kolkata'),
   }),
 
   // Profile loop points (user_stats.loop_points)
