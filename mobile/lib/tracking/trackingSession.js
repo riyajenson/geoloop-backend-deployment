@@ -14,13 +14,10 @@ import {
   stopSplitTracking,
   getSplits,
 } from './splits.js'
+import { TRACKING, devLog } from '../../config/appConfig.js'
 
 // ── Auto-pause / auto-resume thresholds ───────────────────────────────────────
-const AUTO_PAUSE_SPEED_MS  = 0.5   // m/s — below this for N consecutive points triggers auto-pause
-const AUTO_RESUME_SPEED_MS = 0.8   // m/s — above this for N consecutive points triggers auto-resume
-const AUTO_PAUSE_COUNT     = 3     // consecutive slow points to trigger auto-pause
-const AUTO_RESUME_COUNT    = 2     // consecutive fast points to trigger auto-resume
-const PACE_WINDOW_SIZE     = 10    // rolling window size for pace calculation
+// (thresholds live in config/appConfig.js → TRACKING)
 
 // ── Private session state ─────────────────────────────────────────────────────
 let kalman               = null
@@ -49,7 +46,13 @@ let autoResumeCount      = 0
 // Rolling pace buffer — each entry is { distanceM, timeMs }
 let paceBuffer           = []
 
+// Adaptive accuracy gate: loose while the run is starting, strict once GPS is good
+let accuracyGateM        = TRACKING.startAccuracyM
+let goodFixStreak        = 0
+let hasAcceptedPoint     = false
+
 // Callbacks
+let onGpsStatusCallback  = null
 let onPointCallback      = null
 let onAutoPauseCallback  = null
 let onAutoResumeCallback = null
@@ -84,9 +87,38 @@ function buildCallback(smoothed, rawAccuracy) {
 
 // ── Pipeline handler ──────────────────────────────────────────────────────────
 
+function updateAccuracyGate(accuracy) {
+  if (accuracyGateM === TRACKING.strictAccuracyM) return
+  if (accuracy !== null && accuracy <= TRACKING.strictAccuracyM) {
+    goodFixStreak++
+    if (goodFixStreak >= TRACKING.goodFixesToTighten) {
+      accuracyGateM = TRACKING.strictAccuracyM
+      devLog(`accuracy gate tightened to ${accuracyGateM} m`)
+    }
+  } else {
+    goodFixStreak = 0
+  }
+}
+
 function handleRawPoint(rawPoint) {
-  const { accepted } = validatePoint(prevAccepted, rawPoint)
-  if (!accepted) return
+  updateAccuracyGate(rawPoint.accuracy)
+  const { accepted, reason } = validatePoint(prevAccepted, rawPoint, accuracyGateM)
+
+  // Report every reading so the UI can show "Waiting for GPS (±X m)…"
+  // instead of looking frozen while fixes are being rejected.
+  const waitingForAccuracy = !accepted && reason.startsWith('accuracy_gate')
+  if (accepted) hasAcceptedPoint = true
+  onGpsStatusCallback?.({
+    accuracy: rawPoint.accuracy,
+    gateM: accuracyGateM,
+    accepted,
+    acquiring: !hasAcceptedPoint || waitingForAccuracy,
+  })
+
+  if (!accepted) {
+    devLog('rejected', reason)
+    return
+  }
 
   // Seed Kalman on very first accepted point
   if (prevAccepted === null) {
@@ -110,9 +142,9 @@ function handleRawPoint(rawPoint) {
 
   // ── Auto-paused: check for movement to resume ─────────────────────────────
   if (isAutoPaused) {
-    if (speed >= AUTO_RESUME_SPEED_MS) {
+    if (speed >= TRACKING.autoResumeSpeedMs) {
       autoResumeCount++
-      if (autoResumeCount >= AUTO_RESUME_COUNT) {
+      if (autoResumeCount >= TRACKING.autoResumeCount) {
         isAutoPaused    = false
         autoResumeCount = 0
         onAutoResumeCallback?.()
@@ -124,9 +156,9 @@ function handleRawPoint(rawPoint) {
   }
 
   // ── Check for auto-pause ──────────────────────────────────────────────────
-  if (speed < AUTO_PAUSE_SPEED_MS) {
+  if (speed < TRACKING.autoPauseSpeedMs) {
     lowSpeedCount++
-    if (lowSpeedCount >= AUTO_PAUSE_COUNT) {
+    if (lowSpeedCount >= TRACKING.autoPauseCount) {
       isAutoPaused  = true
       lowSpeedCount = 0
       onAutoPauseCallback?.()
@@ -152,14 +184,14 @@ function handleRawPoint(rawPoint) {
   // ── Rolling pace window ───────────────────────────────────────────────────
   const now = Date.now()
   paceBuffer.push({ distanceM, timeMs: now })
-  if (paceBuffer.length > PACE_WINDOW_SIZE) paceBuffer.shift()
+  if (paceBuffer.length > TRACKING.paceWindowSize) paceBuffer.shift()
 
   if (paceBuffer.length >= 2) {
     const oldest   = paceBuffer[0]
     const newest   = paceBuffer[paceBuffer.length - 1]
     const distDiff = newest.distanceM - oldest.distanceM
     const timeDiff = newest.timeMs - oldest.timeMs
-    if (distDiff > 5) {
+    if (distDiff > TRACKING.paceMinDistanceM) {
       currentPaceSecPerKm = Math.round((timeDiff / 1000) / distDiff * 1000)
     }
   }
@@ -176,6 +208,7 @@ function handleRawPoint(rawPoint) {
  * Begin a new tracking session.
  *
  * @param {{
+ *   onGpsStatus:  function({ accuracy, gateM, accepted, acquiring }): void,
  *   onPoint:      function(payload): void,
  *   onAutoPause:  function(): void,
  *   onAutoResume: function(): void,
@@ -183,7 +216,8 @@ function handleRawPoint(rawPoint) {
  * }} options
  * @returns {Promise<{ localSessionId: string, startedAt: string }>}
  */
-export async function startSession({ onPoint, onAutoPause, onAutoResume, onSplit } = {}) {
+export async function startSession({ onGpsStatus, onPoint, onAutoPause, onAutoResume, onSplit } = {}) {
+  onGpsStatusCallback  = onGpsStatus  ?? null
   onPointCallback      = onPoint      ?? null
   onAutoPauseCallback  = onAutoPause  ?? null
   onAutoResumeCallback = onAutoResume ?? null
@@ -207,6 +241,9 @@ export async function startSession({ onPoint, onAutoPause, onAutoResume, onSplit
   autoResumeCount     = 0
   paceBuffer          = []
   lastSessionResult   = null
+  accuracyGateM       = TRACKING.startAccuracyM
+  goodFixStreak       = 0
+  hasAcceptedPoint    = false
 
   startElevationTracking(({ gainM }) => { elevationGainM = gainM })
   startSplitTracking(onSplit ?? null)
@@ -296,7 +333,7 @@ export function stopSession() {
     splits:              completedSplits,
     avgPaceSecondsPerKm: avgPaceSecPerKm,
     smoothedPath:        mapPath,            // full { latitude, longitude }[], for display
-    loopPointsEarned:    Math.floor(distanceM / 100),
+    loopPointsEarned:    Math.floor(distanceM / TRACKING.loopPointsPerMetres),
   }
 
   lastSessionResult = result

@@ -7,11 +7,12 @@
 // unreliable and its job is better done by the accuracy-aware floor in validate.js.
 
 import * as Location from 'expo-location'
+import { TRACKING } from '../../config/appConfig.js'
 
 // ── GPS acquisition config ────────────────────────────────────────────────────
 const GPS_ACCURACY          = Location.Accuracy.BestForNavigation
-const GPS_TIME_INTERVAL_MS  = 1000
-const GPS_DISTANCE_INTERVAL = 0   // pipeline (not OS) decides what to accept
+const GPS_TIME_INTERVAL_MS  = TRACKING.gpsTimeIntervalMs
+const GPS_DISTANCE_INTERVAL = TRACKING.gpsDistanceIntervalM
 
 // ── Module-level state (single tracking session at a time) ────────────────────
 let locationSubscription = null

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -63,6 +64,7 @@ export default function LiveTrackingScreen() {
   // ── State ──────────────────────────────────────────────────────────────────
   const [initialLocation, setInitialLocation] = useState(null);
   const [locationError, setLocationError]     = useState(null);
+  const [gpsStatus, setGpsStatus]             = useState(null);   // { accuracy, gateM, acquiring }
   const [sessionActive, setSessionActive]     = useState(false);
   const [isPaused, setIsPaused]               = useState(false);
   const [isCalculating, setIsCalculating]     = useState(false);
@@ -139,6 +141,7 @@ export default function LiveTrackingScreen() {
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   function resetTrackingState() {
+    setGpsStatus(null);
     setCurrentCoord(null);
     setAccuracyM(20);
     setHeading(0);
@@ -154,12 +157,48 @@ export default function LiveTrackingScreen() {
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
-  async function handleStart() {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
+  // Android 12+ lets users grant "approximate" location, which is only
+  // accurate to a few hundred metres, so every reading fails the accuracy gate.
+  async function ensurePreciseLocation() {
+    let perm = await Location.requestForegroundPermissionsAsync();
+    if (perm.status !== 'granted') {
       Alert.alert('Location needed', 'Please allow location access to start tracking.');
-      return;
+      return false;
     }
+    if (Platform.OS !== 'android' || perm.android?.accuracy !== 'coarse') return true;
+
+    return new Promise((resolve) => {
+      Alert.alert(
+        'Precise location needed',
+        'GeoLoop is set to approximate location, which is only accurate to a few hundred metres. '
+          + "Your route and distance can't be recorded without precise location.",
+        [
+          { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Open settings', onPress: () => { Linking.openSettings(); resolve(false); } },
+          {
+            text: 'Use precise',
+            onPress: async () => {
+              // Re-requesting shows Android's "upgrade to precise" dialog
+              perm = await Location.requestForegroundPermissionsAsync();
+              if (perm.android?.accuracy === 'fine') return resolve(true);
+              Alert.alert(
+                'Still approximate',
+                "Turn on \"Use precise location\" in GeoLoop's location settings, then start again.",
+                [
+                  { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+                  { text: 'Open settings', onPress: () => { Linking.openSettings(); resolve(false); } },
+                ]
+              );
+            },
+          },
+        ],
+        { cancelable: false }
+      );
+    });
+  }
+
+  async function handleStart() {
+    if (!(await ensurePreciseLocation())) return;
 
     resetTrackingState();
     setSessionActive(true);
@@ -167,6 +206,10 @@ export default function LiveTrackingScreen() {
 
     try {
       await startSession({
+
+        onGpsStatus(status) {
+          setGpsStatus(status);
+        },
 
         onPoint({ point, distanceM, durationSeconds, heading: hdg, currentPaceSecondsPerKm: pace, elevationGainM: elev }) {
           const coord  = { latitude: point.lat, longitude: point.lng };
@@ -416,6 +459,16 @@ export default function LiveTrackingScreen() {
 
       {/* Bottom overlay — StatsHUD + action buttons */}
       <View style={[styles.bottomOverlay, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        {sessionActive && (gpsStatus === null || gpsStatus.acquiring) && (
+          <View style={[styles.gpsBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="navigate-circle-outline" size={18} color={colors.warning ?? colors.accent} />
+            <Text style={[styles.gpsBannerText, { color: colors.textPrimary }]}>
+              {gpsStatus?.accuracy != null
+                ? `Waiting for GPS (±${Math.round(gpsStatus.accuracy)} m, need ≤${gpsStatus.gateM} m)…`
+                : 'Waiting for GPS…'}
+            </Text>
+          </View>
+        )}
         {sessionActive && (
           <StatsHUD
             distanceM={stats.distanceM}
@@ -498,6 +551,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  gpsBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  gpsBannerText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   placeholderText: {
     fontSize: 14,

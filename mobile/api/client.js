@@ -1,21 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import Constants from "expo-constants";
+import { API } from "../config/appConfig";
 
-function resolveApiBaseUrl() {
-  const envUrl =
-    process.env.EXPO_PUBLIC_API_BASE_URL ||
-    Constants.expoConfig?.extra?.apiBaseUrl ||
-    Constants.manifest?.extra?.apiBaseUrl;
-  if (envUrl) return envUrl;
-
-  const hostUri =
-    Constants.expoConfig?.hostUri ?? Constants.expoGoConfig?.debuggerHost;
-  const host = hostUri?.split(":")[0];
-  if (host) return `http://${host}:5000`;
-  return "http://localhost:5000";
-}
-
-export const API_BASE_URL = resolveApiBaseUrl();
+// Throws at startup with a clear message if EXPO_PUBLIC_API_BASE_URL is missing
+export const API_BASE_URL = API.baseUrl;
 
 export const STORAGE_KEYS = {
   USER: "@geoloop_user",
@@ -164,7 +151,7 @@ function toResult(json, status) {
 
 // ─── Public request function ──────────────────────────────────────────────────
 
-export async function request(method, path, body = null, timeoutMs = 20_000) {
+export async function request(method, path, body = null, timeoutMs = API.requestTimeoutMs) {
   const url = `${API_BASE_URL}${path}`;
   // Skip refresh logic for auth endpoints to avoid redirect loops
   const isAuthPath = path === "/auth/refresh" || path === "/auth/login";

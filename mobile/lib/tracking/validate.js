@@ -2,33 +2,29 @@
 // { lat: number, lng: number, accuracy: number|null, speed: number|null, heading: number|null, timestamp: number (ms) }
 
 import { haversine, speedBetween } from './geo.js'
-
-// ── Tunable thresholds (adjust after real-world testing) ──────────────────────
-const MAX_ACCURACY_M  = 20    // reject fixes with accuracy worse than 20 m
-const MAX_SPEED_MS    = 6.94  // reject if implied speed > 25 km/h (6.94 m/s)
-const MIN_DISTANCE_M  = 3     // floor: reject if moved < 3 m from the previous accepted point
-                               // (effective floor is max(MIN_DISTANCE_M, raw.accuracy) — see below)
+import { TRACKING } from '../../config/appConfig.js'
 
 /**
  * Decide whether to accept a raw GPS point into the path.
  * Checks run in order and short-circuit on the first failure.
  *
- * @param {object|null} prev  Last accepted point (null for the very first point)
- * @param {object}      raw   Incoming point in standard shape
+ * @param {object|null} prev           Last accepted point (null for the very first point)
+ * @param {object}      raw            Incoming point in standard shape
+ * @param {number}      maxAccuracyM   Current accuracy gate (looser while a run is starting)
  * @returns {{ accepted: boolean, reason: string }}
  */
-export function validatePoint(prev, raw) {
-  // First point of a session is always accepted — nothing to compare against.
-  if (prev === null) {
-    return { accepted: true, reason: 'first_point' }
-  }
-
-  // 1. Accuracy gate — GPS fix too imprecise
-  if (raw.accuracy !== null && raw.accuracy > MAX_ACCURACY_M) {
+export function validatePoint(prev, raw, maxAccuracyM = TRACKING.strictAccuracyM) {
+  // 1. Accuracy gate — applies to the first point too, so a coarse fix
+  //    (e.g. "approximate location") can never become the path's anchor.
+  if (raw.accuracy !== null && raw.accuracy > maxAccuracyM) {
     return {
       accepted: false,
-      reason: `accuracy_gate: ${raw.accuracy}m > ${MAX_ACCURACY_M}m`,
+      reason: `accuracy_gate: ${raw.accuracy}m > ${maxAccuracyM}m`,
     }
+  }
+
+  if (prev === null) {
+    return { accepted: true, reason: 'first_point' }
   }
 
   // 2. Timestamp order — clock regression or duplicate
@@ -41,10 +37,10 @@ export function validatePoint(prev, raw) {
 
   // 3. Speed sanity — teleport or bad fix (hard cap 25 km/h)
   const speed = speedBetween(prev, raw)
-  if (speed !== null && speed > MAX_SPEED_MS) {
+  if (speed !== null && speed > TRACKING.maxSpeedMs) {
     return {
       accepted: false,
-      reason: `speed_sanity: ${speed.toFixed(2)} m/s > ${MAX_SPEED_MS} m/s`,
+      reason: `speed_sanity: ${speed.toFixed(2)} m/s > ${TRACKING.maxSpeedMs} m/s`,
     }
   }
 
@@ -52,9 +48,9 @@ export function validatePoint(prev, raw) {
   //    uncertainty radius to count.  This kills phantom distance that
   //    accumulates from GPS jitter while standing still.
   //    e.g. a 12 m-accurate fix must move > 12 m; a 5 m fix must move > 5 m.
-  //    MIN_DISTANCE_M is the hard floor for high-accuracy fixes (≥ 3 m always).
+  //    TRACKING.minDistanceM is the hard floor for high-accuracy fixes.
   const dist      = haversine(prev, raw)
-  const floorM    = Math.max(MIN_DISTANCE_M, raw.accuracy ?? MIN_DISTANCE_M)
+  const floorM    = Math.max(TRACKING.minDistanceM, raw.accuracy ?? TRACKING.minDistanceM)
   if (dist < floorM) {
     return {
       accepted: false,
