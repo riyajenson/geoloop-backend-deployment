@@ -60,6 +60,13 @@ let onAutoResumeCallback = null
 // Last completed session — read by TerritoryResultScreen to avoid URL param limits
 export let lastSessionResult = null
 
+// Server's /tracking/complete response for that session (null if the upload
+// failed, so the result screen falls back to the local estimate)
+export let lastServerResult = null
+export function setLastServerResult(result) {
+  lastServerResult = result ?? null
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function createLocalSessionId() {
@@ -241,6 +248,7 @@ export async function startSession({ onGpsStatus, onPoint, onAutoPause, onAutoRe
   autoResumeCount     = 0
   paceBuffer          = []
   lastSessionResult   = null
+  lastServerResult    = null
   accuracyGateM       = TRACKING.startAccuracyM
   goodFixStreak       = 0
   hasAcceptedPoint    = false

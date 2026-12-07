@@ -28,6 +28,7 @@ import {
   stopSession,
   pauseSession,
   resumeSession,
+  setLastServerResult,
 } from '../../lib/tracking/trackingSession';
 
 // ── Pace helpers (kept in sync with PacePolyline thresholds) ─────────────────
@@ -318,8 +319,16 @@ export default function LiveTrackingScreen() {
       splits:              summary.splits,
     };
 
+    const showResult = () => router.push({
+      pathname: '/(tabs)/TerritoryResultScreen',
+      params: {
+        distanceMetres:  String(summary.distanceMetres),
+        durationSeconds: String(summary.durationSeconds),
+      },
+    });
+
     try {
-      await completeTracking(payload);
+      setLastServerResult(await completeTracking(payload));
       resetTrackingState();
       router.push({
         pathname: '/(tabs)/TerritoryResultScreen',
@@ -336,6 +345,11 @@ export default function LiveTrackingScreen() {
           {
             text: 'Cancel', style: 'cancel',
             onPress: () => { resetTrackingState(); setIsCalculating(false); },
+          },
+          {
+            // Not saved: the result screen shows the local estimate
+            text: 'See summary',
+            onPress: () => { setLastServerResult(null); resetTrackingState(); showResult(); },
           },
           { text: 'Try Again', onPress: () => uploadRoute(summary) },
         ]

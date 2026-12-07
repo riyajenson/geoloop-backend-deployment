@@ -13,15 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { useTheme } from '../../context/ThemeContext';
-import { lastSessionResult } from '../../lib/tracking/trackingSession';
+import { lastSessionResult, lastServerResult } from '../../lib/tracking/trackingSession';
+import { formatDistance } from '../../lib/format';
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 
-function formatDistance(m) {
-  const v = parseFloat(m) || 0;
-  if (v < 1000) return `${Math.round(v)} m`;
-  return `${(v / 1000).toFixed(2)} km`;
-}
 
 function formatDuration(totalSeconds) {
   const s = parseInt(totalSeconds, 10) || 0;
@@ -78,6 +74,49 @@ function SplitRow({ split, avgPaceSecondsPerKm, colors }) {
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
+// What the server decided for this run (record_room_loop outcome)
+function describeOutcome(server) {
+  if (!server) {
+    return {
+      icon: 'cloud-offline-outline', tone: 'warning',
+      title: 'Not saved',
+      detail: "This run wasn't uploaded, so territory wasn't updated. Points shown are an estimate.",
+    };
+  }
+  const t = server.territory ?? {};
+  const rooms = Array.isArray(t.rooms) ? t.rooms : [];
+  const captures = rooms.reduce((n, r) => n + (r.captures?.length ?? 0), 0);
+  const capturedNote = captures > 0 ? ` You took ground from ${captures} rival${captures > 1 ? 's' : ''}.` : '';
+  const area = (m2) => `${Math.round(m2 ?? 0).toLocaleString()} m²`;
+  const reloop = rooms.find(r => r.outcome === 'reloop' || r.outcome === 'reloop_capped');
+
+  switch (t.outcome) {
+    case 'first':
+      return { icon: 'flag', tone: 'success', title: 'New territory claimed', detail: `${area(t.area)} is yours.${capturedNote}` };
+    case 'reloop':
+      return {
+        icon: 'repeat', tone: 'success', title: 'Re-loop!',
+        detail: `You walked your territory again (${reloop?.reloopsScoredToday ?? '?'}/${reloop?.reloopDailyCap ?? '?'} scored today).${capturedNote}`,
+      };
+    case 'reloop_capped':
+      return {
+        icon: 'repeat', tone: 'warning', title: 'Re-loop (daily limit reached)',
+        detail: `Counted, but no points: you've already scored ${reloop?.reloopDailyCap ?? 'the maximum'} re-loops of this territory today.`,
+      };
+    case 'expand':
+      return {
+        icon: 'expand', tone: 'success', title: 'Territory expanded',
+        detail: (t.newAreaSqm > 0 ? `+${area(t.newAreaSqm)} of new ground.` : 'No new ground this time.') + capturedNote,
+      };
+    default:
+      if (captures > 0) return { icon: 'flash', tone: 'success', title: 'Ground captured', detail: capturedNote.trim() };
+      if (rooms.length === 0) {
+        return { icon: 'people-outline', tone: 'muted', title: 'Route saved', detail: 'Join a room to claim territory with your runs.' };
+      }
+      return { icon: 'checkmark-done', tone: 'muted', title: 'Route saved', detail: 'No territory change from this run.' };
+  }
+}
+
 export default function TerritoryResultScreen() {
   const router     = useRouter();
   const { colors } = useTheme();
@@ -97,12 +136,18 @@ export default function TerritoryResultScreen() {
 
   const hasRoute = Array.isArray(session.smoothedPath) && session.smoothedPath.length > 1;
 
+  // Real numbers from the server; the local estimate only if the upload failed
+  const server       = lastServerResult;
+  const outcome      = describeOutcome(server);
+  const loopPoints   = server ? (server.loopPointsAwarded ?? 0) : (session.loopPointsEarned ?? 0);
+  const roomPoints   = server?.territory?.pointsEarned ?? 0;
+
   // ── Loop Points spring animation ─────────────────────────────────────────
   const lpScale   = useRef(new Animated.Value(0.3)).current;
   const lpOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!session.loopPointsEarned || session.loopPointsEarned <= 0) return;
+    if (!loopPoints || loopPoints <= 0) return;
 
     const handle = setTimeout(() => {
       Animated.sequence([
@@ -184,8 +229,31 @@ export default function TerritoryResultScreen() {
           </View>
           <Text style={[styles.title, { color: colors.textPrimary }]}>Route Complete!</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Your route has been saved successfully.
+            {server ? 'Your route has been saved.' : "Your route couldn't be saved."}
           </Text>
+        </View>
+
+        {/* Territory outcome from the server */}
+        <View style={[styles.outcomeCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Ionicons
+            name={outcome.icon}
+            size={26}
+            color={outcome.tone === 'success' ? colors.success : outcome.tone === 'warning' ? colors.warning : colors.textMuted}
+          />
+          <View style={styles.outcomeText}>
+            <Text style={[styles.outcomeTitle, { color: colors.textPrimary }]}>{outcome.title}</Text>
+            <Text style={[styles.outcomeDetail, { color: colors.textSecondary }]}>{outcome.detail}</Text>
+            {server && roomPoints > 0 && (
+              <Text style={[styles.outcomePoints, { color: colors.accent }]}>
+                +{roomPoints.toLocaleString()} room points
+              </Text>
+            )}
+            {!server && loopPoints > 0 && (
+              <Text style={[styles.outcomeDetail, { color: colors.textMuted }]}>
+                Estimated: {loopPoints} loop points
+              </Text>
+            )}
+          </View>
         </View>
 
         {/* 2×2 Stats grid */}
@@ -263,7 +331,7 @@ export default function TerritoryResultScreen() {
       </ScrollView>
 
       {/* Loop Points badge — centred overlay, springs in then fades out */}
-      {session.loopPointsEarned > 0 && (
+      {loopPoints > 0 && (
         <Animated.View
           style={[
             styles.loopBadge,
@@ -271,7 +339,7 @@ export default function TerritoryResultScreen() {
           ]}
           pointerEvents="none"
         >
-          <Text style={styles.loopValue}>+{session.loopPointsEarned}</Text>
+          <Text style={styles.loopValue}>+{loopPoints}</Text>
           <Text style={styles.loopLabel}>Loop Points</Text>
         </Animated.View>
       )}
@@ -334,6 +402,32 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '900',
     marginBottom: 6,
+  },
+  outcomeCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 20,
+  },
+  outcomeText: {
+    flex: 1,
+    gap: 4,
+  },
+  outcomeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  outcomeDetail: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  outcomePoints: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 2,
   },
   subtitle: {
     fontSize: 14,
