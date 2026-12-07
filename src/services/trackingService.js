@@ -1,4 +1,5 @@
 import { supabaseServiceRole } from '../config/supabase.js'
+import { settings } from '../config/settings.js'
 
 export async function createRouteSession(userId, data) {
     // 1. Insert parent session with new metric columns passed from frontend
@@ -21,7 +22,19 @@ export async function createRouteSession(userId, data) {
         .select()
         .single();
 
-    if (sessionError) throw sessionError;
+    if (sessionError) {
+        // Retry of an already-saved run (unique local_session_id): return it
+        if (sessionError.code === '23505') {
+            const { data: existing } = await supabaseServiceRole
+                .from('route_sessions')
+                .select('id')
+                .eq('user_id', userId)
+                .eq('local_session_id', data.localSessionId)
+                .maybeSingle();
+            if (existing) return { routeId: existing.id, alreadySaved: true };
+        }
+        throw sessionError;
+    }
 
     // 2. Format point streams supporting both native telemetry and simplified { lat, lng } signatures
     const bulkPoints = data.points.map((pt, idx) => ({
@@ -43,7 +56,7 @@ export async function createRouteSession(userId, data) {
 
     if (pointsError) throw pointsError;
 
-    return { routeId: session.id };
+    return { routeId: session.id, alreadySaved: false };
 }
 
 export async function getRouteWithPoints(routeId, userId) {
@@ -70,27 +83,83 @@ export async function getRouteWithPoints(routeId, userId) {
     };
 }
 
-//Processes polygon coordinates for closed-loop territory evaluation via PostGIS
+// ── Territory scoring (record_room_loop, sql/migration_reloop_v1.sql) ────────
 
-export async function processTerritory(routeId, userId) {
-    // TODO: territory processing is not wired up on this branch. The live DB has
-    // girinath/feature's schema (process_route_territory(p_session_id, p_user_id),
-    // territories.owner_id), which doesn't match this call or sql/process_route_territory.sql.
-    // Port girinath's tracking/territory code in a follow-up PR. Until then this
-    // must never fail the request: saving the run is what matters to the app.
+async function roomsForRun(userId, roomId) {
+    if (roomId) return [roomId]
+    if (settings.tracking.roomlessMode === 'none') return []
+    const { data, error } = await supabaseServiceRole
+        .from('room_members')
+        .select('room_id')
+        .eq('user_id', userId)
+    if (error) throw error
+    return (data || []).map(r => r.room_id)
+}
+
+/**
+ * Score a saved run as territory in each room it counts for.
+ * Never throws: a failure in one room is reported and the others still run,
+ * so territory problems can never fail /tracking/complete.
+ *
+ * @returns {Promise<Array<object>>} one result per room
+ */
+export async function scoreRunInRooms(userId, run) {
+    let roomIds
     try {
-        const { data, error } = await supabaseServiceRole.rpc('process_route_territory', {
-            target_session_id: routeId
-        })
-
-        if (error) {
-            console.error('PostGIS Territory Processing Error:', error.message)
-            return { success: false, area_sqm: 0, xp_earned: 0 }
-        }
-
-        return data || { success: true }
+        roomIds = await roomsForRun(userId, run.roomId)
     } catch (error) {
-        console.error('PostGIS Territory Processing Error:', error.message)
-        return { success: false, area_sqm: 0, xp_earned: 0 }
+        console.error('[territory] could not list rooms:', error.message)
+        return []
     }
+
+    const t = settings.territory
+    const results = []
+    for (const roomId of roomIds) {
+        try {
+            const { data, error } = await supabaseServiceRole.rpc('record_room_loop', {
+                p_user_id:           userId,
+                p_room_id:           roomId,
+                // One tracking_sessions row per room, so the id is room-specific
+                p_local_session_id:  `${run.localSessionId}:${roomId}`,
+                p_started_at:        run.startedAt,
+                p_ended_at:          run.endedAt,
+                p_duration_seconds:  run.durationSeconds,
+                p_distance_metres:   run.distanceMetres,
+                p_points:            run.points.map(p => ({ lat: p.latitude ?? p.lat, lng: p.longitude ?? p.lng })),
+                p_buffer_metres:     t.bufferMetres,
+                p_loop_close_metres: t.loopCloseMetres,
+                p_loop_min_metres:   t.loopMinDistanceMetres,
+                p_reloop_ratio:      t.reloopOverlapRatio,
+                p_reloop_cap:        t.reloopDailyCap,
+                p_min_overlap_sqm:   t.captureMinOverlapSqm,
+                p_min_territory_sqm: t.minTerritorySqm,
+            })
+            if (error) throw error
+            results.push({ roomId, ...(typeof data === 'string' ? JSON.parse(data) : data) })
+        } catch (error) {
+            console.error(`[territory] room ${roomId}:`, error.message)
+            results.push({ roomId, error: 'TERRITORY_FAILED' })
+        }
+    }
+    return results
+}
+
+/**
+ * Credit distance and loop points to the user's profile stats.
+ * Never throws.
+ */
+export async function creditRunStats(userId, { distanceMetres, isLoop }) {
+    const loopPoints = Math.round((distanceMetres || 0) * settings.loopPoints.perMetre)
+        + (isLoop ? settings.loopPoints.loopBonus : 0)
+    try {
+        const { error } = await supabaseServiceRole.rpc('add_tracking_stats', {
+            p_user_id:     userId,
+            p_distance:    distanceMetres || 0,
+            p_loop_points: loopPoints,
+        })
+        if (error) throw error
+    } catch (error) {
+        console.error('[tracking] stats update failed:', error.message)
+    }
+    return loopPoints
 }
