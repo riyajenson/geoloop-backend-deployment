@@ -1,11 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { formatDistance } from '../../lib/format';
 
-function formatDistance(m) {
-  if (m < 1000) return `${Math.round(m)} m`;
-  return `${(m / 1000).toFixed(2)} km`;
-}
 
 function formatDuration(seconds) {
   const h = Math.floor(seconds / 3600);

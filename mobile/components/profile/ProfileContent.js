@@ -11,6 +11,7 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { achievements, profileStats as fallbackStats } from "../../data/appData";
+import { formatDistance } from '../../lib/format';
 
 export const AVATAR_PRESETS = [
   { id: "rocket", icon: "rocket", color: "#c0092e", bg: "#ffe5eb" },
@@ -48,7 +49,7 @@ function buildProfileStats(stats, mode, friendsCount) {
     {
       id: "p2",
       label: "Travelled",
-      value: `${stats?.distance_travelled ?? 0} km`,
+      value: formatDistance(stats?.distance_travelled),
     },
     { id: "p3", label: "Energy", value: String(stats?.energy ?? 0) },
     {
@@ -119,7 +120,7 @@ export default function ProfileContent({
           index === 0
             ? Math.min((stats?.missions_completed ?? 0) / 1, 1)
             : index === 1
-              ? Math.min((stats?.distance_travelled ?? 0) / 10, 1)
+              ? Math.min((stats?.distance_travelled ?? 0) / 10000, 1) // 10 km goal; stored in metres
               : Math.min((stats?.energy ?? 0) / 200, 1);
 
         return {
