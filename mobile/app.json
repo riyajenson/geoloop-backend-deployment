@@ -2,7 +2,7 @@
   "expo": {
     "name": "Geoloop",
     "slug": "Geoloop",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "geoloop",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.geoloop.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-monochrome.png",
