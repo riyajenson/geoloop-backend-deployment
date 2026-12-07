@@ -20,6 +20,15 @@ function num(name, fallback, { min = -Infinity, max = Infinity, integer = false 
 
 const int = (name, fallback, opts = {}) => num(name, fallback, { ...opts, integer: true })
 
+function oneOf(name, fallback, allowed) {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  if (!allowed.includes(raw)) {
+    throw new Error(`Invalid ${name}=${JSON.stringify(raw)}: expected one of ${allowed.join(', ')}`)
+  }
+  return raw
+}
+
 export const settings = Object.freeze({
   otp: Object.freeze({
     length: int('OTP_LENGTH', 4, { min: 4, max: 8 }),
@@ -55,19 +64,31 @@ export const settings = Object.freeze({
   }),
 
   territory: Object.freeze({
-    // Buffer (metres) applied to the route when turning it into a polygon
-    bufferMetres: num('TERRITORY_BUFFER_METRES', 5, { min: 0, max: 100 }),
-    // A route closes a loop when its end is within this distance of its start…
-    loopCloseMetres: num('LOOP_CLOSE_METRES', 30, { min: 1, max: 500 }),
-    // …and it is at least this long
+    // Buffer (metres) around the walked path when it becomes a polygon
+    bufferMetres: num('TERRITORY_BUFFER_METRES', 5, { min: 1, max: 100 }),
+    // A path is a closed loop when its end is within this distance of its
+    // start and it is at least loopMinDistanceMetres long
+    loopCloseMetres: num('LOOP_CLOSE_METRES', 25, { min: 1, max: 500 }),
     loopMinDistanceMetres: num('LOOP_MIN_DISTANCE_METRES', 100, { min: 0 }),
-    // Points per square metre of new territory, and per metre walked
-    pointsPerSqm: num('TERRITORY_POINTS_PER_SQM', 0.01, { min: 0 }),
-    distancePointsPerMetre: num('DISTANCE_POINTS_PER_METRE', 0.01, { min: 0 }),
-    loopBonusPoints: int('LOOP_BONUS_POINTS', 20, { min: 0 }),
-    // Re-loops: a new loop at least this fraction inside one of your
-    // territories counts as walking that territory again
+    // Capturing: overlap needed to take ground from another user, and the
+    // smallest remainder kept as a territory
+    captureMinOverlapSqm: num('CAPTURE_MIN_OVERLAP_SQM', 50, { min: 0 }),
+    minTerritorySqm: num('MIN_TERRITORY_SQM', 25, { min: 0 }),
+    // Re-loops: a closed loop at least this fraction inside one of your
+    // territories counts as walking it again (full points, capped per day)
     reloopOverlapRatio: num('RELOOP_OVERLAP_RATIO', 0.9, { min: 0.5, max: 1 }),
     reloopDailyCap: int('RELOOP_DAILY_CAP', 3, { min: 0 }),
+  }),
+
+  // Profile loop points (user_stats.loop_points)
+  loopPoints: Object.freeze({
+    perMetre: num('LOOP_POINTS_PER_METRE', 0.1, { min: 0 }),
+    loopBonus: int('LOOP_BONUS_POINTS', 50, { min: 0 }),
+  }),
+
+  tracking: Object.freeze({
+    // What to do with a run that has no roomId (the app doesn't send one):
+    // 'all_rooms' scores it in every room you're in; 'none' saves the run only
+    roomlessMode: oneOf('TRACKING_ROOMLESS_MODE', 'all_rooms', ['all_rooms', 'none']),
   }),
 })
