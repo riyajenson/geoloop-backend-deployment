@@ -2,12 +2,13 @@ import supabase from '../config/supabase.js'
 import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 import { sendOtpEmail } from './emailService.js'
-const OTP_LENGTH = 4
-const OTP_EXPIRY_MINUTES = 5
-const MAX_OTP_ATTEMPTS = 5
-const OTP_COOLDOWN_MS = 60 * 1000
-const OTP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000
-const MAX_OTP_REQUESTS_PER_WINDOW = 5
+import { settings } from '../config/settings.js'
+const OTP_LENGTH = settings.otp.length
+const OTP_EXPIRY_MINUTES = settings.otp.expiryMinutes
+const MAX_OTP_ATTEMPTS = settings.otp.maxAttempts
+const OTP_COOLDOWN_MS = settings.otp.cooldownSeconds * 1000
+const OTP_RATE_LIMIT_WINDOW_MS = settings.otp.rateWindowMinutes * 60 * 1000
+const MAX_OTP_REQUESTS_PER_WINDOW = settings.otp.maxRequestsPerWindow
 const otpRequestLimits = new Map()
 
 const ALLOWED_TYPES = [
@@ -125,7 +126,7 @@ export const requestOtp = async (
   const rawOtp = generateOtp()
 
   const hashedOtp =
-    await bcrypt.hash(rawOtp, 10)
+    await bcrypt.hash(rawOtp, settings.otp.bcryptRounds)
 
   const expiresAt = new Date(
     Date.now() +

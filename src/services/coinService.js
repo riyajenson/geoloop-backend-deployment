@@ -1,8 +1,8 @@
 import supabase from '../config/supabase.js'
 import { AuthAppError } from '../utils/authErrors.js'
+import { settings } from '../config/settings.js'
 
-const LOGIN_BONUS_COINS = 10
-const DAILY_LOGIN_LIMIT = 1
+const LOGIN_BONUS_COINS = settings.coins.loginBonus
 
 export async function addCoinsOnLogin(userId) {
   try {
