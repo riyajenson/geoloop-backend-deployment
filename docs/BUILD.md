@@ -107,6 +107,10 @@ The app uses `react-native-maps` with Google as the provider, so Android needs a
 
 Any APK contains the key in plain text, so the restriction is what protects it.
 
+## App icons
+
+The SVG sources in `mobile/assets/brand/` are the single source of truth: `icon.svg`, `adaptive-foreground.svg` and `adaptive-monochrome.svg`. After changing one, run `npm run icons` to re-render the PNGs in `mobile/assets/`. That produces the icon, adaptive foreground and monochrome, splash, favicon and `play-store-512.png`. The adaptive-icon and splash background colour is `#c0092e` (set in `mobile/app.json`).
+
 ## Building the release APK
 
 Create a keystore once and keep it out of the repo. Back it up: without it you can't ship updates.
