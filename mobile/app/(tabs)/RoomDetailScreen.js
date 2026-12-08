@@ -228,7 +228,7 @@ export default function RoomDetailScreen() {
               </Text>
               {isHost && (
                 <View style={[styles.hostBadge, { backgroundColor: "black" }]}>
-                  <Text style={[styles.hostText, { color: "white" }]}>You're the host</Text>
+                  <Text style={[styles.hostText, { color: "white" }]}>You&apos;re the host</Text>
                 </View>
               )}
             </View>

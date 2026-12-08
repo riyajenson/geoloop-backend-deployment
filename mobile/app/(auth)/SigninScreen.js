@@ -211,7 +211,7 @@ export default function SigninScreen() {
 
           <Text style={[styles.resetTitle, { color: colors.textPrimary }]}>Reset Password</Text>
           <Text style={[styles.resetSubtitle, { color: colors.textSecondary }]}>
-            Enter your email and we'll send you a reset code.
+            Enter your email and we&apos;ll send you a reset code.
           </Text>
 
           <View style={[styles.resetInputWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
