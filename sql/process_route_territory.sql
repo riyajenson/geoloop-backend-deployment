@@ -1,21 +1,44 @@
 CREATE TABLE IF NOT EXISTS public.territories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id UUID NOT NULL REFERENCES public.route_sessions (id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
+  owner_id UUID NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
   area_sqm NUMERIC(12, 2) NOT NULL CHECK (area_sqm >= 0),
   is_valid_loop BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_territories_user ON public.territories (user_id);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'territories'
+      AND column_name = 'user_id'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'territories'
+      AND column_name = 'owner_id'
+  ) THEN
+    ALTER TABLE public.territories RENAME COLUMN user_id TO owner_id;
+  END IF;
+END;
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_territories_user ON public.territories (owner_id);
 CREATE INDEX IF NOT EXISTS idx_territories_session ON public.territories (session_id);
+
+DROP FUNCTION IF EXISTS public.process_route_territory(UUID);
 
 -- ─── Constants ─────────────────────────────────────────────────────────────
 -- Maximum distance in metres between first and last point to consider the
 -- route a "closed loop" eligible for territory capture.
 -- Matches the frontend loopTracker threshold of 50 m for loop detection.
 CREATE OR REPLACE FUNCTION public.process_route_territory(
-  target_session_id UUID
+  p_session_id UUID,
+  p_user_id UUID
 )
 RETURNS JSON
 LANGUAGE plpgsql
@@ -51,7 +74,8 @@ BEGIN
   INTO v_user_id, v_point_count
   FROM public.route_sessions rs
   LEFT JOIN public.route_points rp ON rp.session_id = rs.id
-  WHERE rs.id = target_session_id
+  WHERE rs.id = p_session_id
+    AND rs.user_id = p_user_id
   GROUP BY rs.user_id;
 
   IF NOT FOUND OR v_user_id IS NULL THEN
@@ -74,13 +98,13 @@ BEGIN
   -- Get first and last point coordinates
   SELECT latitude, longitude INTO v_first_lat, v_first_lng
   FROM public.route_points
-  WHERE session_id = target_session_id
+  WHERE session_id = p_session_id
   ORDER BY sequence_index ASC
   LIMIT 1;
 
   SELECT latitude, longitude INTO v_last_lat, v_last_lng
   FROM public.route_points
-  WHERE session_id = target_session_id
+  WHERE session_id = p_session_id
   ORDER BY sequence_index DESC
   LIMIT 1;
 
@@ -102,13 +126,13 @@ BEGIN
     FOR v_i IN 0..(v_point_count - 2) LOOP
       SELECT latitude, longitude INTO v_lat, v_lng
       FROM public.route_points
-      WHERE session_id = target_session_id
+      WHERE session_id = p_session_id
       ORDER BY sequence_index ASC
       OFFSET v_i LIMIT 1;
 
       SELECT latitude, longitude INTO v_next_lat, v_next_lng
       FROM public.route_points
-      WHERE session_id = target_session_id
+      WHERE session_id = p_session_id
       ORDER BY sequence_index ASC
       OFFSET v_i + 1 LIMIT 1;
 
@@ -128,7 +152,7 @@ BEGIN
 
     SELECT latitude, longitude INTO v_lat, v_lng
     FROM public.route_points
-    WHERE session_id = target_session_id
+    WHERE session_id = p_session_id
     ORDER BY sequence_index ASC
     LIMIT 1;
 
@@ -141,8 +165,8 @@ BEGIN
     v_area_sqm := abs(v_area_sqm) / 2;
 
     -- Insert territory record
-    INSERT INTO public.territories (session_id, user_id, area_sqm, is_valid_loop)
-    VALUES (target_session_id, v_user_id, v_area_sqm, TRUE)
+    INSERT INTO public.territories (session_id, owner_id, area_sqm, is_valid_loop)
+    VALUES (p_session_id, v_user_id, v_area_sqm, TRUE)
     RETURNING id INTO v_territory_id;
   END IF;
 
@@ -153,3 +177,6 @@ BEGIN
   );
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.process_route_territory(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.process_route_territory(UUID, UUID) TO service_role;

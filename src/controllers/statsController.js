@@ -1,21 +1,8 @@
 import * as statsService from '../services/statsService.js'
 
 const STATS_UPDATE_FIELDS = [
-  'missions_completed',
-  'distance_travelled',
   'energy',
-  'loop_points',
 ]
-
-function pickAllowedFields(source, allowedFields) {
-  return allowedFields.reduce((updates, field) => {
-    if (Object.prototype.hasOwnProperty.call(source, field)) {
-      updates[field] = source[field]
-    }
-
-    return updates
-  }, {})
-}
 
 export async function getStats(req, res) {
   try {
@@ -46,7 +33,8 @@ export async function getStats(req, res) {
 export async function updateStats(req, res) {
   try {
     const { id } = req.params
-    const updates = pickAllowedFields(req.body || {}, STATS_UPDATE_FIELDS)
+    const body = req.body || {}
+    const invalidFields = Object.keys(body).filter((field) => !STATS_UPDATE_FIELDS.includes(field))
 
     if (!id) {
       return res.status(400).json({
@@ -54,6 +42,16 @@ export async function updateStats(req, res) {
         message: 'User ID is required',
       })
     }
+
+    if (invalidFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only energy can be updated directly',
+        code: 'INVALID_STATS_UPDATE',
+      })
+    }
+
+    const updates = body
 
     if (!updates || Object.keys(updates).length === 0) {
       return res.status(400).json({
@@ -80,7 +78,8 @@ export async function updateStats(req, res) {
 export async function incrementStats(req, res) {
   try {
     const { id } = req.params
-    const { xp, energy, loop_points } = req.body
+    const body = req.body || {}
+    const invalidFields = Object.keys(body).filter((field) => field !== 'energy')
 
     if (!id) {
       return res.status(400).json({
@@ -89,7 +88,15 @@ export async function incrementStats(req, res) {
       })
     }
 
-    const updatedStats = await statsService.incrementStats(id, { xp, energy, loop_points })
+    if (invalidFields.length > 0 || !Number.isInteger(body.energy)) {
+      return res.status(400).json({
+        success: false,
+        message: 'An integer energy increment is required',
+        code: 'INVALID_STATS_INCREMENT',
+      })
+    }
+
+    const updatedStats = await statsService.incrementStats(id, { energy: body.energy })
 
     return res.status(200).json({
       success: true,

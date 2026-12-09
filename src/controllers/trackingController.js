@@ -1,5 +1,4 @@
 import * as trackingService from '../services/trackingService.js'
-import * as statsService from '../services/statsService.js' // Pull in your existing stats/XP logic
 
 export async function saveTrack(req, res, next) {
     try {
@@ -36,16 +35,7 @@ export async function saveTrack(req, res, next) {
         // 2. Process spatial polygon loop configurations
         const territory = await trackingService.processTerritory(result.routeId, userId);
 
-        let xpEarned = 0;
-        if (territory.is_valid_loop) {
-            // Scale logic example: 1 XP per 20 square meters captured
-            xpEarned = Math.min(Math.floor(territory.area_sqm / 20), 500);
-
-            // Increment profile XP using your project's stats handler [cite: 107]
-            if (xpEarned > 0) {
-                await statsService.incrementStats(userId, { xp: xpEarned }); // Syncs level up rules dynamically [cite: 107]
-            }
-        }
+        const rewards = await trackingService.awardRouteRewards(result.routeId)
 
         // Return a fully unified payload matching what TerritoryResultScreen.js wants 
         return res.status(201).json({
@@ -54,7 +44,7 @@ export async function saveTrack(req, res, next) {
             territory: {
                 id: territory.territory_id,
                 area: territory.area_sqm,
-                xpEarned: xpEarned,
+                xpEarned: rewards.xp_earned,
                 isValidLoop: territory.is_valid_loop
             }
         });

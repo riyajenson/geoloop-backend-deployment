@@ -260,65 +260,6 @@ export async function getRoomLeaderboard(roomId) {
   }
 }
 
-export async function updateRoomScore(userId, roomId, scoreIncrement) {
-  try {
-    const { data: member, error: fetchError } = await supabase
-      .from('room_members')
-      .select('score')
-      .eq('user_id', userId)
-      .eq('room_id', roomId)
-      .single()
-
-    if (fetchError || !member) {
-      throw new AuthAppError(
-        'User not in room',
-        404,
-        'USER_NOT_IN_ROOM'
-      )
-    }
-
-    const newScore = member.score + scoreIncrement
-
-    if (newScore < 0) {
-      throw new AuthAppError(
-        'Score cannot be negative',
-        400,
-        'INVALID_SCORE'
-      )
-    }
-
-    const { data: updated, error: updateError } = await supabase
-      .from('room_members')
-      .update({
-        score: newScore,
-      })
-      .eq('user_id', userId)
-      .eq('room_id', roomId)
-      .select()
-      .single()
-
-    if (updateError) {
-      throw new AuthAppError(
-        'Failed to update score',
-        500,
-        'UPDATE_ERROR'
-      )
-    }
-
-    return updated
-  } catch (error) {
-    if (error instanceof AuthAppError) {
-      throw error
-    }
-
-    throw new AuthAppError(
-      'Update score failed',
-      500,
-      'UPDATE_SCORE_FAILED'
-    )
-  }
-}
-
 export async function leaveRoom(userId, roomId) {
   try {
     const { data: room, error: roomError } = await supabase

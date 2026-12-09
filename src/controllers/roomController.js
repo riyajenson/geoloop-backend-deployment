@@ -95,36 +95,6 @@ export async function getRoomLeaderboard(req, res) {
   }
 }
 
-//POST /rooms/:roomId/score
-export async function updateScore(req, res) {
-  try {
-    const userId = req.user.id
-    const { roomId } = req.params
-    const { scoreIncrement } = req.body
-
-    if (
-      typeof scoreIncrement !== 'number' ||
-      scoreIncrement === 0 ||
-      !Number.isInteger(scoreIncrement)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Score increment must be a non-zero integer',
-        code: 'VALIDATION_ERROR',
-      })
-    }
-
-    const updated = await roomService.updateRoomScore(userId, roomId, scoreIncrement)
-
-    return res.status(200).json({
-      success: true,
-      score: updated.score,
-    })
-  } catch (error) {
-    return handleError(res, error)
-  }
-}
-
 //POST /rooms/:roomId/leave
 export async function leaveRoom(req, res) {
   try {
