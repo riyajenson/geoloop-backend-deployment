@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS public.territories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id UUID NOT NULL REFERENCES public.route_sessions (id) ON DELETE CASCADE,
-  owner_id UUID NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
   area_sqm NUMERIC(12, 2) NOT NULL CHECK (area_sqm >= 0),
   is_valid_loop BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -14,20 +14,20 @@ BEGIN
     FROM information_schema.columns
     WHERE table_schema = 'public'
       AND table_name = 'territories'
-      AND column_name = 'user_id'
+      AND column_name = 'owner_id'
   ) AND NOT EXISTS (
     SELECT 1
     FROM information_schema.columns
     WHERE table_schema = 'public'
       AND table_name = 'territories'
-      AND column_name = 'owner_id'
+      AND column_name = 'user_id'
   ) THEN
-    ALTER TABLE public.territories RENAME COLUMN user_id TO owner_id;
+    ALTER TABLE public.territories RENAME COLUMN owner_id TO user_id;
   END IF;
 END;
 $$;
 
-CREATE INDEX IF NOT EXISTS idx_territories_user ON public.territories (owner_id);
+CREATE INDEX IF NOT EXISTS idx_territories_user ON public.territories (user_id);
 CREATE INDEX IF NOT EXISTS idx_territories_session ON public.territories (session_id);
 
 DROP FUNCTION IF EXISTS public.process_route_territory(UUID);
@@ -165,7 +165,7 @@ BEGIN
     v_area_sqm := abs(v_area_sqm) / 2;
 
     -- Insert territory record
-    INSERT INTO public.territories (session_id, owner_id, area_sqm, is_valid_loop)
+    INSERT INTO public.territories (session_id, user_id, area_sqm, is_valid_loop)
     VALUES (p_session_id, v_user_id, v_area_sqm, TRUE)
     RETURNING id INTO v_territory_id;
   END IF;

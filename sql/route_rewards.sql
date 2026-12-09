@@ -66,7 +66,7 @@ BEGIN
   INTO territory_area, territory_is_valid
   FROM public.territories
   WHERE session_id = target_session_id
-    AND owner_id = route_user_id
+    AND user_id = route_user_id
   ORDER BY created_at DESC
   LIMIT 1;
 
