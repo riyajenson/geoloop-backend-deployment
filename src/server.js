@@ -17,6 +17,7 @@ import friendRoutes from './routes/friendRoutes.js'
 import activityRoutes from './routes/activityRoutes.js'
 import notificationRoutes from './routes/notificationRoutes.js'
 import trackingRoutes from './routes/trackingRoutes.js'
+import territoryRoutes from './routes/territoryRoutes.js'
 
 const app = express()
 app.use(cors())
@@ -46,6 +47,7 @@ app.use('/otp', otpRoutes)
 app.use('/activity', activityRoutes)
 app.use('/notifications', notificationRoutes)
 app.use('/tracking', trackingRoutes)
+app.use('/territories', territoryRoutes)
 
 app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Not found', code: 'NOT_FOUND' })

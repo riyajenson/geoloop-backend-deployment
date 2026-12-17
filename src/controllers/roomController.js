@@ -1,4 +1,5 @@
 import * as roomService from '../services/roomService.js'
+import * as territoryService from '../services/territoryService.js'
 
 function handleError(res, error) {
   const statusCode = error.statusCode || 500
@@ -168,6 +169,35 @@ export async function getRoomMembers(req, res) {
       success: true,
       members,
       count: members.length,
+    })
+  } catch (error) {
+    return handleError(res, error)
+  }
+}
+
+//GET /rooms/:roomId/territories
+export async function getTerritories(req, res) {
+  try {
+    const territories = await territoryService.getRoomTerritories(req.params.roomId)
+
+    return res.status(200).json({
+      success: true,
+      territories,
+      count: territories.length,
+    })
+  } catch (error) {
+    return handleError(res, error)
+  }
+}
+
+//GET /rooms/:roomId/territories/stats
+export async function getTerritoryStats(req, res) {
+  try {
+    const stats = await territoryService.getRoomTerritoryStats(req.params.roomId)
+
+    return res.status(200).json({
+      success: true,
+      stats,
     })
   } catch (error) {
     return handleError(res, error)

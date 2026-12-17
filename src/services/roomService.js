@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import supabase from '../config/supabase.js'
 import { AuthAppError } from '../utils/authErrors.js'
 import { settings } from '../config/settings.js'
+import { countUserTerritoriesByRoom } from './territoryService.js'
 
 const MAX_ROOMS_PER_USER = settings.rooms.maxRoomsPerUser
 const MAX_ROOM_MEMBERS = settings.rooms.maxMembers
@@ -219,6 +220,14 @@ export async function getUserRooms(userId) {
       throw new AuthAppError('Failed to fetch rooms', 500, 'FETCH_ERROR')
     }
 
+    // Territory counts are extra; a failure here must not hide the rooms
+    let territoryCounts = {}
+    try {
+      territoryCounts = await countUserTerritoriesByRoom(userId, rooms.map(rm => rm.room_id))
+    } catch (countError) {
+      console.warn('[rooms] territory count failed:', countError?.message)
+    }
+
     return rooms.map(rm => ({
       id: rm.rooms.id,
       code: rm.rooms.code,
@@ -228,6 +237,7 @@ export async function getUserRooms(userId) {
       userScore: rm.score,
       joinedAt: rm.joined_at,
       createdAt: rm.rooms.created_at,
+      territoryCount: territoryCounts[rm.room_id] || 0,
     }))
   } catch (error) {
     if (error instanceof AuthAppError) {
