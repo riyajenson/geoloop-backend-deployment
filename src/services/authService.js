@@ -116,6 +116,35 @@ export async function signup({ email, password, username }) {
   }
 }
 
+// Profile and stats for a user who signed in with a provider (Google), where
+// there is no signup-init/complete. Safe to call twice. Never deletes the auth user.
+export async function completeSocialSignup({ userId, email, username }) {
+  const adminClient = getServiceRoleClient()
+
+  const { data: existing, error: existingError } = await adminClient
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (existingError) throw mapAuthError(existingError)
+  if (existing) return { profile: existing }
+
+  // ilike so names differing only by case are refused; _ is a LIKE wildcard.
+  const { data: taken, error: takenError } = await adminClient
+    .from('profiles')
+    .select('id')
+    .ilike('username', username.replace(/_/g, '\\_'))
+    .limit(1)
+
+  if (takenError) throw mapAuthError(takenError)
+  if (taken.length) {
+    throw new AuthAppError('Username is already taken', 409, 'USERNAME_TAKEN')
+  }
+
+  return createProfileAndStats(adminClient, userId, email, username)
+}
+
 export async function login({ email, password }) {
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
