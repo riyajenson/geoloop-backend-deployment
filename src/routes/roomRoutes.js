@@ -12,6 +12,8 @@ router.get('/my-rooms', requireAuth, roomController.getUserRooms)
 router.get('/:roomId/members', requireAuth, requireRoomMember, roomController.getRoomMembers)
 router.get('/:roomId', requireAuth, requireRoomMember, roomController.getRoomDetails)
 router.get('/:roomId/leaderboard', requireAuth, requireRoomMember, roomController.getRoomLeaderboard)
+router.get('/:roomId/territories', requireAuth, requireRoomMember, roomController.getTerritories)
+router.get('/:roomId/territories/stats', requireAuth, requireRoomMember, roomController.getTerritoryStats)
 router.post('/:roomId/score', requireAuth, roomController.updateScore)
 router.post('/:roomId/leave', requireAuth, roomController.leaveRoom)
 

@@ -3,6 +3,9 @@ import * as passportService from './passportService.js'
 import { supabaseServiceRole } from '../config/supabase.js'
 
 const PROFILE_PUBLIC_FIELDS = 'id, username, avatar_url, xp, level'
+const PROFILE_SUMMARY_FIELDS = `${PROFILE_PUBLIC_FIELDS}, bio, created_at`
+const FRIEND_STATS_FIELDS =
+  'missions_completed, distance_travelled, energy, loop_points, global_rank, coins'
 
 function createServiceError(message, code, statusCode = 400) {
   const error = new Error(message)
@@ -326,11 +329,24 @@ export async function getFriendProfileSummary(userId, friendId) {
     throw createServiceError('Users are not friends', 'NOT_FRIENDS', 403)
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select(PROFILE_PUBLIC_FIELDS)
-    .eq('id', friendId)
-    .single()
+  const [
+    { data: profile, error: profileError },
+    friends_count,
+    { data: stats, error: statsError },
+  ] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select(PROFILE_SUMMARY_FIELDS)
+      .eq('id', friendId)
+      .single(),
+    getFriendsCount(friendId),
+    // Friendship is checked above; service role so stats aren't hidden by RLS
+    supabaseServiceRole
+      .from('user_stats')
+      .select(FRIEND_STATS_FIELDS)
+      .eq('user_id', friendId)
+      .maybeSingle(),
+  ])
 
   if (profileError) {
     if (profileError.code === 'PGRST116') {
@@ -340,15 +356,27 @@ export async function getFriendProfileSummary(userId, friendId) {
     throw profileError
   }
 
-  const friends_count = await getFriendsCount(friendId)
+  if (statsError) {
+    throw statsError
+  }
 
   return {
     id: profile.id,
     username: profile.username,
     avatar_url: profile.avatar_url,
+    bio: profile.bio ?? '',
     xp: profile.xp,
     level: profile.level,
+    created_at: profile.created_at,
     friends_count,
+    stats: {
+      missions_completed: stats?.missions_completed ?? 0,
+      distance_travelled: stats?.distance_travelled ?? 0,
+      energy: stats?.energy ?? 0,
+      loop_points: stats?.loop_points ?? 0,
+      global_rank: stats?.global_rank ?? null,
+      coins: stats?.coins ?? 0,
+    },
   }
 }
 
