@@ -53,7 +53,7 @@ Run these in the Supabase SQL editor, in this order:
 
 1. `sql/route_sessions.sql`
 2. `sql/route_points.sql`
-3. The room-territory schema from `girinath/feature` (`territories`, `tracking_sessions`, `territory_ownership_log`, `sync_room_member_scores`). It's already applied on the live project.
+3. The room-territory schema (`territories`, `tracking_sessions`, `territory_ownership_log`, `sync_room_member_scores`), from `girinath/feature`: `sql/territory_tables.sql`, `sql/tracking_sessions.sql`, `sql/territory_functions.sql`, `sql/migration_room_territories.sql`, `sql/mvp_room_scoped_migration.sql`, `sql/fix_territory_module.sql`. It's already applied on the live project, so these are for new databases only. Never rerun `mvp_room_scoped_migration.sql` on a database with data: it deletes every territory, ownership log row and tracking session without a `room_id`.
 4. `sql/migration_reloop_v1.sql`: re-loops and own-territory merging (`record_room_loop`). It's additive and runs in one transaction.
 
 `sql/process_route_territory.sql` is obsolete. It conflicts with the room-territory schema, so don't run it.
@@ -175,7 +175,5 @@ Either turn off the antivirus's SSL/TLS scanning while developing, or add exclus
 ## Known TODOs
 
 - **Territory needs `sql/migration_reloop_v1.sql`** on the database. Until it's applied, runs are saved and territory scoring logs an error per room (the request still succeeds).
-- The app's result screen still shows its own distance-based estimate. It doesn't yet show the backend's territory outcome (first / re-loop / capped / expand).
 - **Login coin bonus never applies.** `coinService` selects `user_stats.coins`, which doesn't exist. Login itself is unaffected.
 - **Account enumeration.** `POST /auth/password-reset/request` returns 404 for unknown emails. It's kept because the app may rely on it; there's a TODO in `authService.js`.
-- Room join codes use `Math.random`.
