@@ -59,6 +59,22 @@ export const settings = Object.freeze({
     maxAttempts: int('PASSWORD_RESET_MAX_ATTEMPTS', 5, { min: 1, max: 20 }),
   }),
 
+  googleAuth: Object.freeze({
+    // Accepted ID token audiences. The Android app requests tokens for the web
+    // client ID, so that one is required; the Android ID is optional.
+    clientIds: Object.freeze(
+      [process.env.GOOGLE_WEB_CLIENT_ID, process.env.GOOGLE_ANDROID_CLIENT_ID]
+        .map((id) => id?.trim())
+        .filter(Boolean)
+    ),
+    rateWindowMinutes: int('GOOGLE_AUTH_RATE_WINDOW_MINUTES', 15, { min: 1, max: 1440 }),
+    // Sign-ins per Google account per window
+    maxPerAccount: int('GOOGLE_AUTH_MAX_PER_ACCOUNT', 10, { min: 1, max: 1000 }),
+    // Rejected tokens per IP per window. Only failures count, so many people
+    // signing in from one campus network don't lock each other out.
+    maxFailuresPerIp: int('GOOGLE_AUTH_MAX_FAILURES_PER_IP', 50, { min: 1, max: 10000 }),
+  }),
+
   email: Object.freeze({
     timeoutMs: int('EMAIL_TIMEOUT_MS', 15000, { min: 1000, max: 120000 }),
   }),

@@ -5,6 +5,9 @@ import bcrypt from 'bcrypt'
 import { sendEmail } from './emailService.js'
 import { assertOtpRequestAllowed, generateOtp, OtpError } from './otpService.js'
 import { settings } from '../config/settings.js'
+import { verifyGoogleIdToken } from './googleTokenService.js'
+import { createRateLimiter } from '../utils/rateLimiter.js'
+import { nextFreeUsername, usernameBase } from '../utils/usernames.js'
 
 function getServiceRoleClient() {
   const url = process.env.SUPABASE_URL
@@ -143,6 +146,93 @@ export async function completeSocialSignup({ userId, email, username }) {
   }
 
   return createProfileAndStats(adminClient, userId, email, username)
+}
+
+const googleRateWindowMs = settings.googleAuth.rateWindowMinutes * 60 * 1000
+const googleAccountLimiter = createRateLimiter({
+  windowMs: googleRateWindowMs,
+  max: settings.googleAuth.maxPerAccount,
+})
+const googleFailureLimiter = createRateLimiter({
+  windowMs: googleRateWindowMs,
+  max: settings.googleAuth.maxFailuresPerIp,
+})
+
+async function findProfile(adminClient, userId) {
+  const { data, error } = await adminClient
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (error) throw mapAuthError(error)
+  return data
+}
+
+// Creates the profile and stats on a first Google sign-in, with a username made
+// from the Google name. Does nothing when the user already has a profile.
+async function ensureGoogleProfile({ userId, email, name }) {
+  const adminClient = getServiceRoleClient()
+  if (await findProfile(adminClient, userId)) return
+
+  const base = usernameBase(name)
+  for (let attempt = 1; ; attempt++) {
+    // Shortened so numbered variants of a 20-character name are found too
+    const { data: similar, error } = await adminClient
+      .from('profiles')
+      .select('username')
+      .ilike('username', `${base.slice(0, 16).replace(/_/g, '\\_')}%`)
+    if (error) throw mapAuthError(error)
+
+    const username = nextFreeUsername(base, similar.map((row) => row.username))
+    try {
+      await createProfileAndStats(adminClient, userId, email, username)
+      return
+    } catch (createError) {
+      // A second request for the same user got there first
+      if (await findProfile(adminClient, userId)) return
+      // Someone else took the name between the check and the insert
+      if (createError.code !== 'USERNAME_TAKEN' || attempt >= 5) throw createError
+    }
+  }
+}
+
+export async function loginWithGoogle({ idToken, ip }) {
+  googleFailureLimiter.check(ip)
+
+  let google
+  try {
+    google = await verifyGoogleIdToken(idToken)
+  } catch (error) {
+    if (error.statusCode === 401) googleFailureLimiter.hit(ip)
+    throw error
+  }
+
+  googleAccountLimiter.check(google.sub)
+  googleAccountLimiter.hit(google.sub)
+
+  // Per-request client so one user's session never lands on the shared client.
+  // Supabase links the sign-in to an existing account with the same verified email.
+  const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  })
+  const { data, error } = await client.auth.signInWithIdToken({ provider: 'google', token: idToken })
+
+  if (error || !data?.session) {
+    console.error('[google-auth] Supabase rejected the sign-in:', error?.code || error?.status || 'no session')
+    throw mapAuthError(error)
+  }
+
+  await ensureGoogleProfile({
+    userId: data.user.id,
+    email: data.user.email,
+    name: google.name,
+  })
+
+  return {
+    user: sanitizeUser(data.user),
+    session: data.session,
+  }
 }
 
 export async function login({ email, password }) {

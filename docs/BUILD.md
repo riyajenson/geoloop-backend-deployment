@@ -25,6 +25,8 @@ sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.
 | `PORT` | Leave unset on Render (it sets its own) |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | From Supabase → Project Settings → API. The service-role key is server-only. |
 | `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Firebase service account. Keep the `\n` escapes in the private key. |
+| `GOOGLE_WEB_CLIENT_ID` | Web client ID for [Google sign-in](#google-sign-in). Unset: `POST /auth/google` returns 503 and everything else works. |
+| `GOOGLE_ANDROID_CLIENT_ID` | Optional second accepted audience. Not needed by our app. |
 | `EMAIL_TRANSPORT` | `smtp` (Gmail, default) or `brevo` (HTTPS API) |
 | `EMAIL_USER`, `EMAIL_PASS` | Gmail address and a Gmail **app password** (used by `smtp`) |
 | `BREVO_API_KEY` | Brevo API key (used by `brevo`). Turn off Brevo's "authorised IPs" blocking, because Render has no fixed outbound IP. |
@@ -53,7 +55,7 @@ Run these in the Supabase SQL editor, in this order:
 
 1. `sql/route_sessions.sql`
 2. `sql/route_points.sql`
-3. The room-territory schema (`territories`, `tracking_sessions`, `territory_ownership_log`, `sync_room_member_scores`), from `girinath/feature`: `sql/territory_tables.sql`, `sql/tracking_sessions.sql`, `sql/territory_functions.sql`, `sql/migration_room_territories.sql`, `sql/mvp_room_scoped_migration.sql`, `sql/fix_territory_module.sql`. It's already applied on the live project, so these are for new databases only. Never rerun `mvp_room_scoped_migration.sql` on a database with data: it deletes every territory, ownership log row and tracking session without a `room_id`.
+3. The room-territory schema (`territories`, `tracking_sessions`, `territory_ownership_log`, `sync_room_member_scores`), from `girinath/feature`: `sql/territory_tables.sql`, `sql/tracking_sessions.sql`, `sql/territory_functions.sql`, `sql/migration_room_territories.sql`, `sql/mvp_room_scoped_migration.sql`, `sql/fix_territory_module.sql`. It's already applied on the live project, so these are for new databases only. Never rerun any of them after step 4: `mvp_room_scoped_migration.sql` and `fix_territory_module.sql` put back an older `sync_room_member_scores` that drops re-loop points from room scores. Also never rerun `mvp_room_scoped_migration.sql` on a database with data: it deletes every territory, ownership log row and tracking session without a `room_id`.
 4. `sql/migration_reloop_v1.sql`: re-loops and own-territory merging (`record_room_loop`). It's additive and runs in one transaction.
 
 `sql/process_route_territory.sql` is obsolete. It conflicts with the room-territory schema, so don't run it.
@@ -80,7 +82,7 @@ TEST_DATABASE_URL=postgres://postgres:localtest@127.0.0.1:55432/postgres npm run
 
 ## Backend tunables
 
-All optional. The defaults live in `src/config/settings.js` and are listed in `.env.example`, and invalid values stop the server at startup. They cover OTP length/expiry/attempts/rate limits, signup and password-reset expiry, the email timeout, the login coin bonus, room limits and code length, territory buffer and loop detection, capture thresholds, re-loop ratio and daily cap, profile loop points, and `TRACKING_ROOMLESS_MODE`. Keep `OTP_LENGTH=4`, because the app's OTP screens expect 4 digits.
+All optional. The defaults live in `src/config/settings.js` and are listed in `.env.example`, and invalid values stop the server at startup. They cover Google sign-in rate limits, OTP length/expiry/attempts/rate limits, signup and password-reset expiry, the email timeout, the login coin bonus, room limits and code length, territory buffer and loop detection, capture thresholds, re-loop ratio and daily cap, profile loop points, and `TRACKING_ROOMLESS_MODE`. Keep `OTP_LENGTH=4`, because the app's OTP screens expect 4 digits.
 
 ## App tunables
 
@@ -92,6 +94,26 @@ All optional. The defaults live in `src/config/settings.js` and are listed in `.
 - **Free plan: set `EMAIL_TRANSPORT=brevo`.** Render's free plan blocks outbound SMTP.
 - The free plan also sleeps after about 15 minutes idle. The first request afterwards can take 30–60 s, which is longer than the app's 20 s request timeout. Use a paid instance or an external `/health` ping for production.
 - If a push doesn't trigger a deploy, check the service's GitHub connection, or trigger a deploy manually.
+
+## Google sign-in
+
+`POST /auth/google` with `{ "id_token": "<Google ID token>" }` returns the same `{ success, user, session }` as `/auth/login`, so `/auth/refresh` works the same way.
+
+1. The backend checks the token's signature, audience (`GOOGLE_WEB_CLIENT_ID`), issuer, expiry and `email_verified`.
+2. Supabase `signInWithIdToken` creates the user, or links to the account with the same verified email.
+3. On a first sign-in, a profile is created with a username made from the Google name (`riya_jenson`, then `riya_jenson2`). Users can change it with `PUT /profile/:id`. `POST /auth/social-complete` only creates a missing profile; it never renames an existing one.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | No `id_token` |
+| 401 | `INVALID_GOOGLE_TOKEN` | Bad signature, wrong audience or issuer, or expired |
+| 401 | `GOOGLE_EMAIL_NOT_VERIFIED` | Google hasn't verified the email |
+| 429 | `RATE_LIMIT` | More than `GOOGLE_AUTH_MAX_PER_ACCOUNT` sign-ins per account, or `GOOGLE_AUTH_MAX_FAILURES_PER_IP` rejected tokens per IP, in the window |
+| 503 | `GOOGLE_AUTH_NOT_CONFIGURED` | `GOOGLE_WEB_CLIENT_ID` is unset |
+
+The same **web** client ID goes in three places: the backend env, the Supabase Google provider, and the app. The client secret goes in Supabase only. The Google Cloud project also needs an **Android** client for package `com.geoloop.app` and the release SHA-1 (below), or sign-in fails on the phone with `DEVELOPER_ERROR`.
+
+Tests need no network or database: `npm run test:google-auth`.
 
 ## Google Maps key
 
@@ -175,5 +197,5 @@ Either turn off the antivirus's SSL/TLS scanning while developing, or add exclus
 ## Known TODOs
 
 - **Territory needs `sql/migration_reloop_v1.sql`** on the database. Until it's applied, runs are saved and territory scoring logs an error per room (the request still succeeds).
-- **Login coin bonus never applies.** `coinService` selects `user_stats.coins`, which doesn't exist. Login itself is unaffected.
+- **Login coin bonus never applies.** `coinService` selects `user_stats.coins`, which doesn't exist on the live database (`sql/coins.sql` isn't applied). Login itself is unaffected, and friend profiles report 0 coins.
 - **Account enumeration.** `POST /auth/password-reset/request` returns 404 for unknown emails. It's kept because the app may rely on it; there's a TODO in `authService.js`.

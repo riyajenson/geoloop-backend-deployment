@@ -13,6 +13,15 @@ function handleError(res, error) {
   })
 }
 
+// The coin bonus is extra; a failure here must not fail the login
+async function addLoginCoins(result) {
+  try {
+    result.coinReward = await coinService.addCoinsOnLogin(result.user.id)
+  } catch (coinError) {
+    console.error('Failed to award coins on login:', coinError.message)
+  }
+}
+
 export async function signup(req, res) {
   return res.status(400).json({
     success: false,
@@ -34,13 +43,33 @@ export async function login(req, res) {
     }
 
     const result = await authService.login({ email, password })
+    await addLoginCoins(result)
 
-    try {
-      const coinReward = await coinService.addCoinsOnLogin(result.user.id)
-      result.coinReward = coinReward
-    } catch (coinError) {
-      console.error('Failed to award coins on login:', coinError.message)
+    return res.status(200).json({
+      success: true,
+      ...result,
+    })
+  } catch (error) {
+    return handleError(res, error)
+  }
+}
+
+export async function google(req, res) {
+  try {
+    const { id_token: idToken } = req.body || {}
+
+    if (!idToken || typeof idToken !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing required field: id_token',
+        code: 'VALIDATION_ERROR',
+      })
     }
+
+    // Render sits behind Cloudflare, which sets this header itself
+    const ip = req.get('cf-connecting-ip') || req.ip
+    const result = await authService.loginWithGoogle({ idToken, ip })
+    await addLoginCoins(result)
 
     return res.status(200).json({
       success: true,
