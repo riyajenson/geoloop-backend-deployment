@@ -5,7 +5,7 @@ import { supabaseServiceRole } from '../config/supabase.js'
 const PROFILE_PUBLIC_FIELDS = 'id, username, avatar_url, xp, level'
 const PROFILE_SUMMARY_FIELDS = `${PROFILE_PUBLIC_FIELDS}, bio, created_at`
 const FRIEND_STATS_FIELDS =
-  'missions_completed, distance_travelled, energy, loop_points, global_rank, coins'
+  'missions_completed, distance_travelled, energy, loop_points, global_rank'
 
 function createServiceError(message, code, statusCode = 400) {
   const error = new Error(message)
@@ -375,7 +375,7 @@ export async function getFriendProfileSummary(userId, friendId) {
       energy: stats?.energy ?? 0,
       loop_points: stats?.loop_points ?? 0,
       global_rank: stats?.global_rank ?? null,
-      coins: stats?.coins ?? 0,
+      coins: 0, // user_stats has no coins column yet (see Known TODOs in docs/BUILD.md)
     },
   }
 }
